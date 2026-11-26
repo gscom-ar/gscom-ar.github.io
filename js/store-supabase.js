@@ -80,7 +80,7 @@ export const store = {
     const { error } = await sb.auth.updateUser({ password });
     if (!error) return;
     if (/different|same/i.test(error.message)) throw new Error('La contraseña nueva tiene que ser distinta de la anterior');
-    if (/weak|short|least|characters/i.test(error.message)) throw new Error('La contraseña es muy débil: usá al menos 8 caracteres, con letras y números');
+    if (/weak|short|least|characters/i.test(error.message)) throw new Error('La contraseña es muy débil: usá al menos 6 caracteres');
     if (/session|JWT|expired/i.test(error.message)) throw new Error('El enlace venció. Pedí uno nuevo desde "¿Olvidaste tu contraseña?"');
     throw new Error(error.message);
   },

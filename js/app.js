@@ -5438,8 +5438,8 @@ function pantallaNuevaClave(email = '') {
     <div style="text-align:center;margin-bottom:1.2rem"><img src="img/logo.png" alt="" style="width:72px;height:72px"><h1 style="font-size:1.2rem;margin-top:.5rem">Elegí tu contraseña nueva</h1>
       ${email ? `<div class="small muted" style="margin-top:.2rem">${esc(email)}</div>` : ''}</div>
     <form id="nueva">
-      <div class="field"><label>Contraseña nueva</label><input class="input" name="password" type="password" autocomplete="new-password" minlength="8" required><div class="small muted" style="margin-top:.2rem">Al menos 8 caracteres.</div></div>
-      <div class="field"><label>Repetila</label><input class="input" name="repetir" type="password" autocomplete="new-password" minlength="8" required></div>
+      <div class="field"><label>Contraseña nueva</label><input class="input" name="password" type="password" autocomplete="new-password" minlength="6" required><div class="small muted" style="margin-top:.2rem">Al menos 6 caracteres.</div></div>
+      <div class="field"><label>Repetila</label><input class="input" name="repetir" type="password" autocomplete="new-password" minlength="6" required></div>
       <button class="btn primary block lg" type="submit">Guardar y entrar</button>
       <div style="text-align:center;margin-top:.9rem"><a href="#" id="cancelar" class="small">Cancelar</a></div>
     </form></div>`;
@@ -5448,7 +5448,7 @@ function pantallaNuevaClave(email = '') {
   $('#nueva').onsubmit = async e => {
     e.preventDefault();
     const f = formData($('#nueva'));
-    if (f.password.length < 8) return toast('La contraseña tiene que tener al menos 8 caracteres');
+    if (f.password.length < 6) return toast('La contraseña tiene que tener al menos 6 caracteres');
     if (f.password !== f.repetir) return toast('Las contraseñas no coinciden');
     const btn = $('#nueva button[type=submit]'); btn.disabled = true; btn.textContent = 'Guardando…';
     const ok = await run(async () => { await store.cambiarClave(f.password); return true; });
