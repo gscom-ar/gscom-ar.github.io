@@ -5387,14 +5387,75 @@ function pantallaLogin(mensaje = '') {
       <div class="field"><label>Email</label><input class="input" name="email" type="email" autocomplete="username" required></div>
       <div class="field"><label>Contraseña</label><input class="input" name="password" type="password" autocomplete="current-password" required></div>
       <button class="btn primary block lg" type="submit">Ingresar</button>
+      <div style="text-align:center;margin-top:.9rem"><a href="#" id="olvide" class="small">¿Olvidaste tu contraseña?</a></div>
     </form></div>`;
   $('#login [name=email]').focus();
+  $('#olvide').onclick = e => { e.preventDefault(); pantallaRecuperar($('#login [name=email]').value.trim()); };
   $('#login').onsubmit = async e => {
     e.preventDefault();
     const f = formData($('#login'));
     const btn = $('#login button'); btn.disabled = true; btn.textContent = 'Ingresando…';
     const ok = await run(async () => { await store.login(f.email, f.password); return true; });
     if (ok) { marcarActividad(true); iniciar(); } else { btn.disabled = false; btn.textContent = 'Ingresar'; }
+  };
+}
+
+// Recuperar contraseña: 1) se pide el mail, 2) el enlace que llega vuelve acá y abre pantallaNuevaClave
+function pantallaRecuperar(emailPrevio = '') {
+  $('nav.tabs').hidden = true;
+  view().innerHTML = `
+  <div class="card card-pad" style="max-width:380px;margin:8vh auto 0">
+    <div style="text-align:center;margin-bottom:1.2rem"><img src="img/logo.png" alt="" style="width:72px;height:72px"><h1 style="font-size:1.2rem;margin-top:.5rem">Recuperar contraseña</h1></div>
+    <form id="recuperar">
+      <p class="small muted" style="margin-bottom:.8rem">Escribí el email con el que ingresás y te mandamos un enlace para elegir una contraseña nueva.</p>
+      <div class="field"><label>Email</label><input class="input" name="email" type="email" autocomplete="username" required value="${esc(emailPrevio)}"></div>
+      <button class="btn primary block lg" type="submit">Enviar enlace</button>
+      <div style="text-align:center;margin-top:.9rem"><a href="#" id="volver" class="small">← Volver a ingresar</a></div>
+    </form></div>`;
+  $('#recuperar [name=email]').focus();
+  $('#volver').onclick = e => { e.preventDefault(); pantallaLogin(); };
+  $('#recuperar').onsubmit = async e => {
+    e.preventDefault();
+    const email = formData($('#recuperar')).email.trim();
+    const btn = $('#recuperar button'); btn.disabled = true; btn.textContent = 'Enviando…';
+    const ok = await run(async () => { await store.pedirRecuperacion(email); return true; });
+    if (!ok) { btn.disabled = false; btn.textContent = 'Enviar enlace'; return; }
+    // mismo mensaje exista o no el mail: no revela qué usuarios hay
+    view().innerHTML = `
+    <div class="card card-pad" style="max-width:380px;margin:8vh auto 0;text-align:center">
+      <h1 style="font-size:1.2rem;margin-bottom:.6rem">Revisá tu correo</h1>
+      <p class="small" style="margin-bottom:.4rem">Si <b>${esc(email)}</b> tiene un usuario en GScom, en unos minutos le llega un mail con el enlace para elegir una contraseña nueva.</p>
+      <p class="small muted" style="margin-bottom:1rem">Si no aparece, mirá en spam. El enlace sirve una sola vez y vence en 1 hora.</p>
+      <button class="btn block" id="volver">Volver a ingresar</button></div>`;
+    $('#volver').onclick = () => pantallaLogin();
+  };
+}
+
+function pantallaNuevaClave(email = '') {
+  $('nav.tabs').hidden = true;
+  view().innerHTML = `
+  <div class="card card-pad" style="max-width:380px;margin:8vh auto 0">
+    <div style="text-align:center;margin-bottom:1.2rem"><img src="img/logo.png" alt="" style="width:72px;height:72px"><h1 style="font-size:1.2rem;margin-top:.5rem">Elegí tu contraseña nueva</h1>
+      ${email ? `<div class="small muted" style="margin-top:.2rem">${esc(email)}</div>` : ''}</div>
+    <form id="nueva">
+      <div class="field"><label>Contraseña nueva</label><input class="input" name="password" type="password" autocomplete="new-password" minlength="8" required><div class="small muted" style="margin-top:.2rem">Al menos 8 caracteres.</div></div>
+      <div class="field"><label>Repetila</label><input class="input" name="repetir" type="password" autocomplete="new-password" minlength="8" required></div>
+      <button class="btn primary block lg" type="submit">Guardar y entrar</button>
+      <div style="text-align:center;margin-top:.9rem"><a href="#" id="cancelar" class="small">Cancelar</a></div>
+    </form></div>`;
+  $('#nueva [name=password]').focus();
+  $('#cancelar').onclick = async e => { e.preventDefault(); await store.logout().catch(() => {}); location.reload(); };
+  $('#nueva').onsubmit = async e => {
+    e.preventDefault();
+    const f = formData($('#nueva'));
+    if (f.password.length < 8) return toast('La contraseña tiene que tener al menos 8 caracteres');
+    if (f.password !== f.repetir) return toast('Las contraseñas no coinciden');
+    const btn = $('#nueva button[type=submit]'); btn.disabled = true; btn.textContent = 'Guardando…';
+    const ok = await run(async () => { await store.cambiarClave(f.password); return true; });
+    if (!ok) { btn.disabled = false; btn.textContent = 'Guardar y entrar'; return; }
+    toast('Contraseña actualizada');
+    marcarActividad(true);
+    iniciar();
   };
 }
 
@@ -5413,6 +5474,7 @@ const pintarNav = () => {
   document.fonts?.ready.then(verActiva);
 }
 let iniciada = false;
+let enlaceLlegada = store.modo === 'supabase' ? store.llegadaEnlace() : {};
 
 async function iniciar() {
   if (parseHash().name === 'foto-factura') return paginaFotoFactura(parseHash().id);   // QR de la factura: sin sesión
@@ -5421,6 +5483,11 @@ async function iniciar() {
     ROL = (await store.perfil()).rol;
   } else {
     let perfil = await store.perfil().catch(() => null);
+    // llegó desde el enlace del mail de "recuperar contraseña" (se atiende una sola vez)
+    const llegada = enlaceLlegada; enlaceLlegada = {};
+    if (llegada.recuperacion || llegada.vencido) { try { history.replaceState(null, '', location.pathname + location.search); } catch {} }
+    if (llegada.recuperacion && perfil) return pantallaNuevaClave(perfil.email);
+    if ((llegada.recuperacion || llegada.vencido) && !perfil) return pantallaLogin('El enlace venció o ya se usó. Pedí uno nuevo con "¿Olvidaste tu contraseña?".');
     // quedó abierta (PC suspendida, navegador cerrado) más tiempo que el permitido sin uso: se cierra
     if (perfil && sesionVencida()) { await store.logout().catch(() => {}); try { sessionStorage.setItem(CIERRE_KEY, '1'); localStorage.removeItem(ACT_KEY); } catch {} perfil = null; }
     if (!perfil) {

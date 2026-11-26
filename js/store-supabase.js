@@ -6,6 +6,13 @@
 import { createClient } from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm';
 import { SUPABASE_URL, SUPABASE_KEY } from './config.js';
 
+// Cómo se llegó a la página: el mail de "recuperar contraseña" vuelve con #...type=recovery (o #error_code=otp_expired si el enlace venció).
+// Se lee antes de crear el cliente porque este limpia la dirección al procesarla.
+const LLEGADA = (() => {
+  const h = (location.hash || '') + (location.search || '');
+  return { recuperacion: /[#&?]type=recovery/.test(h), vencido: /error_code=otp_expired|error=access_denied/.test(h) };
+})();
+
 const sb = createClient(SUPABASE_URL, SUPABASE_KEY);
 
 // Traduce errores de Postgres a mensajes entendibles
@@ -59,6 +66,24 @@ export const store = {
     if (error) throw new Error(/invalid/i.test(error.message) ? 'Email o contraseña incorrectos' : error.message);
   },
   async logout() { await sb.auth.signOut(); },
+  llegadaEnlace() { return LLEGADA; },
+  // Recuperar contraseña: manda un mail con un enlace que vuelve a esta misma página (hay que tenerla en Auth → URL Configuration → Redirect URLs)
+  async pedirRecuperacion(email) {
+    const { error } = await sb.auth.resetPasswordForEmail(email, { redirectTo: location.origin + location.pathname });
+    if (!error) return;
+    if (error.status === 429 || /rate|seconds|limit/i.test(error.message)) throw new Error('Ya se pidió un enlace hace instantes. Esperá unos minutos y volvé a probar.');
+    if (/Failed to fetch|NetworkError/i.test(error.message)) throw new Error('Sin conexión a internet');
+    throw new Error(error.message);
+  },
+  // Con la sesión que abre el enlace del mail, fija la contraseña nueva
+  async cambiarClave(password) {
+    const { error } = await sb.auth.updateUser({ password });
+    if (!error) return;
+    if (/different|same/i.test(error.message)) throw new Error('La contraseña nueva tiene que ser distinta de la anterior');
+    if (/weak|short|least|characters/i.test(error.message)) throw new Error('La contraseña es muy débil: usá al menos 8 caracteres, con letras y números');
+    if (/session|JWT|expired/i.test(error.message)) throw new Error('El enlace venció. Pedí uno nuevo desde "¿Olvidaste tu contraseña?"');
+    throw new Error(error.message);
+  },
   async perfil() {
     const s = await this.sesion(); if (!s) return null;
     const p = await q(sb.from('perfiles').select('*').eq('id', s.user.id).maybeSingle());
