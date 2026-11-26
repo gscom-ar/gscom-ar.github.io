@@ -2919,7 +2919,7 @@ async function cuentaCliente(clienteId) {
   // Saldo a favor cargado "sin aplicar a la deuda": no baja los conceptos pendientes (el saldo total sí lo cuenta)
   const sinAplicar = movs.filter(m => m.tipo === 'ajuste' && m.manual && m.imputa_deuda === false).reduce((s, m) => s - m.monto, 0);
   // Anticipos de encargos/reservas sin entregar: son de ese encargo, no pagan otras compras (el saldo total sí los cuenta)
-  const anticipos = grupos.filter(g => g.encargo_id && g.pendiente < -0.009);
+  const anticipos = grupos.filter(esAnticipoPendiente);
   // Lo que se puede cobrar: con saldo a favor aparte, es la deuda de los conceptos (no el saldo neto)
   const cobrable = sinAplicar > 0.009 || anticipos.length ? pendientes.reduce((s, g) => s + g.pendiente, 0) : saldo;
   // Total compras: total neto por venta/orden/cargo (ya corregido si se editó), no la suma bruta de todos los "cargo" cargados alguna vez
@@ -2935,7 +2935,7 @@ async function cuentaCliente(clienteId) {
   <div class="grid grid-3" style="margin-bottom:1rem">
     <div class="card kpi"><div class="label">Total compras</div><div class="value">${money(totalCompras)}</div></div>
     <div class="card kpi"><div class="label">Total pagado</div><div class="value">${money(-movs.filter(m => m.tipo === 'pago' && !m.anulado).reduce((s, m) => s + +m.monto, 0))}</div></div>
-    <div class="card kpi"><div class="label">Saldo</div><div class="value" style="color:${saldo > 0 ? 'var(--bad)' : 'var(--ok)'}">${money(saldo)}</div><div class="sub">${saldo > 0 ? 'adeuda' : saldo < 0 ? 'a favor del cliente' : 'al día'}</div></div>
+    <div class="card kpi"><div class="label">Saldo</div><div class="value" style="color:${saldo > 0 ? 'var(--bad)' : 'var(--ok)'}">${money(saldo)}</div><div class="sub">${saldo > 0 ? 'adeuda' : saldo < 0 ? 'a favor del cliente' : pendientes.length ? 'compensado con un anticipo o saldo aparte' : 'al día'}</div></div>
   </div>
   ${pendientes.length ? `<div class="card card-pad" style="margin-bottom:1rem"><h2>Qué debe</h2>
     ${subas.size ? `<p class="small" style="margin:-.2rem 0 .6rem"><span class="pill amber">Precios</span> Hay productos de lo que debe que hoy cuestan más que cuando se vendieron. Es solo una sugerencia: revisá cada venta y elegí si aplicás el precio actual o dejás lo acordado.</p>` : ''}
@@ -2947,7 +2947,7 @@ async function cuentaCliente(clienteId) {
       <td class="num"><b style="color:var(--bad)">${money(g.pendiente)}</b></td>
       <td class="right"><button class="btn sm ok" data-cobrar-uno="${g.clave}">Cobrar este</button></td></tr>`).join('')}
     </tbody></table></div>
-    ${anticipos.map(g => `<p class="small muted" style="margin-top:.6rem">Además tiene <b>${money(-g.pendiente)} de anticipo</b> (${esc(g.concepto)}): se aplica cuando se entregue. Si se cae, cancelá el encargo y pasa a pagar lo que debe. El saldo de arriba ya lo descuenta.</p>`).join('')}
+    ${anticipos.map(g => `<p class="small muted" style="margin-top:.6rem">Además tiene <b>${money(-g.pendiente)} de anticipo</b> (${esc(g.concepto)}${g.orden_id ? ` · <a href="#/service/${g.orden_id}">ver orden</a>` : ''}): se aplica cuando se entregue${g.orden_id ? ' el equipo' : ''}, y no baja lo que debe de otras compras. ${g.orden_id ? '' : 'Si se cae, cancelá el encargo y pasa a pagar lo que debe. '}El saldo de arriba ya lo descuenta.</p>`).join('')}
     ${sinAplicar > 0.009 ? `<p class="small muted" style="margin-top:.6rem">Además tiene <b>${money(sinAplicar)} a favor sin aplicar a la deuda</b> (se ve en los movimientos; se puede aplicar cuando quieras). El saldo de arriba ya lo descuenta.</p>` : ''}</div>` : ''}
   <h2 style="font-size:1rem;font-weight:600;margin:0 0 .6rem">Movimientos</h2>
   <div class="card tbl-wrap"><table class="tbl"><thead><tr><th>Fecha</th><th>Tipo</th><th>Concepto</th><th>Observaciones</th><th class="num">Debe</th><th class="num">Haber</th><th class="num">Saldo</th><th></th></tr></thead><tbody>
@@ -3084,14 +3084,31 @@ function deudaPorConcepto(movs, imps = []) {
     if (m.tipo === 'cargo' && g.desdeAnticipo) { g.concepto = m.concepto.replace(/ \(aplica anticipo\)$/, ''); g.fecha = m.fecha; g.desdeAnticipo = false; }
     if (m.venta_id && !g.venta_id) g.venta_id = m.venta_id;   // la venta que terminó de aplicar el anticipo, para poder verla
     g.total += monto; g.pendiente += monto;
+    // Una venta o cargo anulado/corregido a la baja que ya tenía pagos (o saldo a favor aplicado): lo que quedó de más es saldo a favor libre
+    // del cliente, no un crédito trabado en esa venta (si no, la cuenta muestra deuda en otro lado aunque el saldo total sea el correcto).
+    // Los anticipos de service y de encargo sí quedan en su orden/encargo: ahí el crédito es legítimo hasta que se entregue.
+    if (monto < 0 && g.pendiente < -0.009 && /^(venta|cargo):/.test(g.clave)) {
+      const sobra = -g.pendiente; g.pendiente = 0; g.pagado = Math.max(g.pagado - sobra, 0);
+      aFavor.push({ apl: [], resto: sobra });
+    }
     for (const f of aFavor) {
       const x = Math.min(f.resto, g.pendiente); if (x <= 0.009) continue;
       g.pendiente -= x; g.pagado += x; f.resto -= x; f.apl.push({ grupo: g.clave, monto: x });
     }
   }
+  // Saldo a favor libre que quedó y deuda pendiente no pueden convivir: lo libre se aplica a lo que se debe (lo más viejo primero)
+  for (const f of aFavor) for (const g of grupos.values()) {
+    if (f.resto <= 0.009) break;
+    const x = Math.min(f.resto, g.pendiente); if (x <= 0.009) continue;
+    g.pendiente -= x; g.pagado += x; f.resto -= x; f.apl.push({ grupo: g.clave, monto: x });
+  }
   aFavor.filter(f => f.resto > 0.009).forEach(f => f.apl.push({ grupo: null, monto: f.resto }));
-  return { grupos: [...grupos.values()], aplicaciones };
+  // libre: saldo a favor sin vincular a nada (sirve para aplicar a una venta o entrega)
+  return { grupos: [...grupos.values()], aplicaciones, libre: aFavor.reduce((s, f) => s + Math.max(f.resto, 0), 0) };
 }
+
+// Crédito de un anticipo (encargo o service todavía sin entregar): es de ese encargo/orden y no paga otras compras; el saldo total sí lo cuenta
+const esAnticipoPendiente = g => (g.encargo_id || g.orden_id) && g.pendiente < -0.009;
 
 // Saldo a favor "libre" de un cliente: plata o crédito que sobró sin estar vinculado a ninguna venta ni servicio (lo que el Fichero
 // deja a favor, que se aplica solo a lo que se cargue a cuenta corriente después). Se puede ofrecer al vender o entregar: esa parte queda
@@ -3099,8 +3116,7 @@ function deudaPorConcepto(movs, imps = []) {
 // aparte: lo cargado a mano "sin aplicar a la deuda": no se ofrece (el Fichero lo deja afuera a propósito).
 async function saldoFavorLibre(clienteId) {
   const [movs, imps] = await Promise.all([store.ccMovimientos(clienteId), store.ccImputaciones(clienteId).catch(() => [])]);
-  const { aplicaciones } = deudaPorConcepto(movs, imps);
-  const libre = Object.values(aplicaciones).flat().filter(a => !a.grupo).reduce((s, a) => s + a.monto, 0);
+  const { libre } = deudaPorConcepto(movs, imps);
   const aparte = movs.filter(m => m.tipo === 'ajuste' && m.manual && m.imputa_deuda === false).reduce((s, m) => s - m.monto, 0);
   return { libre: Math.round(libre * 100) / 100, aparte: Math.round(aparte * 100) / 100 };
 }
@@ -3146,7 +3162,7 @@ async function imprimirEstadoCuenta(clienteId) {
   const [c, movs, imps, n] = await Promise.all([store.cliente(clienteId), store.ccMovimientos(clienteId), store.ccImputaciones(clienteId).catch(() => []), store.negocio()]);
   const { grupos, aplicaciones } = deudaPorConcepto(movs, imps);
   const pendientes = grupos.filter(g => g.pendiente > 0.009).sort((a, b) => String(a.fecha).localeCompare(String(b.fecha)));
-  const anticipos = grupos.filter(g => g.encargo_id && g.pendiente < -0.009);
+  const anticipos = grupos.filter(esAnticipoPendiente);
   const sinAplicar = movs.filter(m => m.tipo === 'ajuste' && m.manual && m.imputa_deuda === false).reduce((s, m) => s - m.monto, 0);
   const total = pendientes.reduce((s, g) => s + g.pendiente, 0);
   // los pagos a cuenta que ya se aplicaron a cada concepto que todavía tiene saldo (fecha e importe)
@@ -3180,7 +3196,7 @@ async function cobrarModal(clienteId, nombre, saldo, onDone, preseleccion = null
   const [movs, imps] = await Promise.all([store.ccMovimientos(clienteId), store.ccImputaciones(clienteId).catch(() => [])]);
   const pendientes = deudaPorConcepto(movs, imps).grupos.filter(g => g.pendiente > 0.009);
   // con un saldo a favor cargado aparte (sin aplicar a la deuda) se cobra contra la deuda de los conceptos, no contra el saldo neto
-  if (movs.some(x => x.tipo === 'ajuste' && x.manual && x.imputa_deuda === false) || deudaPorConcepto(movs, imps).grupos.some(g => g.encargo_id && g.pendiente < -0.009)) saldo = Math.max(pendientes.reduce((s, g) => s + g.pendiente, 0), 0);
+  if (movs.some(x => x.tipo === 'ajuste' && x.manual && x.imputa_deuda === false) || deudaPorConcepto(movs, imps).grupos.some(esAnticipoPendiente)) saldo = Math.max(pendientes.reduce((s, g) => s + g.pendiente, 0), 0);
   const sel = new Set(preseleccion ? [preseleccion] : pendientes.map(g => g.clave));
   let forma = 'Efectivo', plan = null;
   const clavesCobro = [];   // una clave por cada medio de pago: si falla y se reintenta igual, la base no registra dos veces lo que ya entró
