@@ -254,8 +254,9 @@ export function leerCae(xml: string) {
 export function leerUltimo(xml: string) { const n = etiqueta(xml, 'CbteNro'); return { nro: n == null ? null : +n, errores: msgs(xml, 'Errors', 'Err') }; }
 export function leerConsulta(xml: string) {
   const g = etiqueta(xml, 'ResultGet');
-  return g ? { existe: !!etiqueta(g, 'CodAutorizacion'), resultado: etiqueta(g, 'Resultado'), cae: etiqueta(g, 'CodAutorizacion'), vto: fchIso(etiqueta(g, 'FchVto')), total: +(etiqueta(g, 'ImpTotal') ?? 0), errores: [] as string[] }
-    : { existe: false, resultado: null, cae: null, vto: null, total: 0, errores: msgs(xml, 'Errors', 'Err') };
+  return g ? { existe: !!etiqueta(g, 'CodAutorizacion'), resultado: etiqueta(g, 'Resultado'), cae: etiqueta(g, 'CodAutorizacion'), vto: fchIso(etiqueta(g, 'FchVto')), total: +(etiqueta(g, 'ImpTotal') ?? 0),
+      fecha: fchIso(etiqueta(g, 'CbteFch')), docTipo: +(etiqueta(g, 'DocTipo') ?? 0), docNro: etiqueta(g, 'DocNro') ?? '', errores: [] as string[] }
+    : { existe: false, resultado: null, cae: null, vto: null, total: 0, fecha: null, docTipo: 0, docNro: '', errores: msgs(xml, 'Errors', 'Err') };
 }
 
 // Detalle de un comprobante tal como se dejó al emitir (se puede cambiar texto, cantidad y precio, quitar o agregar
@@ -509,6 +510,22 @@ export async function manejar(req: Request) {
         }
       }
       return json({ ok: true, cuit: id, ...r });
+    }
+
+    // Le pregunta a ARCA por un comprobante ya emitido (en el entorno en que se emitió) y lo compara con lo guardado. Solo consulta.
+    if (cuerpo.accion === 'verificar') {
+      const { data: c } = await admin.from('comprobantes_arca').select('*').eq('id', Number(cuerpo.comprobante_id)).eq('emisor_id', emisorId).maybeSingle();
+      if (!c) falla('No se encontró ese comprobante.');
+      if (!c.numero) falla('Ese comprobante no llegó a tener número.');
+      const ent: Entorno = c.entorno === 'produccion' ? 'produccion' : 'homologacion';
+      const { data: credC } = await admin.from('arca_credenciales').select('*').eq('emisor_id', emisorId).eq('entorno', ent).maybeSingle();
+      if (!credC?.certificado) falla(`Este emisor ya no tiene el certificado del entorno ${ent === 'produccion' ? 'real' : 'de pruebas'}, con el que se emitió: no se puede consultar.`);
+      const tk = await ticketDe(admin, emisorId, ent, credC);
+      const xml = await llamarWsfe(ent, 'FECompConsultar', `${authXml({ ...tk, cuit })}<FeCompConsReq><CbteTipo>${c.tipo_cbte}</CbteTipo><CbteNro>${c.numero}</CbteNro><PtoVta>${c.pto_venta}</PtoVta></FeCompConsReq>`);
+      const r = leerConsulta(xml);
+      const coincide = r.existe && r.resultado !== 'R' && String(r.cae) === String(c.cae) && Math.abs(r.total - +c.imp_total) < 0.005;
+      return json({ ok: true, entorno: ent, numero: numeroCompleto(c.pto_venta, c.numero), guardado: { cae: c.cae, total: +c.imp_total, fecha: c.fecha_cbte, docTipo: c.receptor_doc_tipo, docNro: c.receptor_doc_nro },
+        arca: { existe: r.existe, resultado: r.resultado, cae: r.cae, vto: r.vto, total: r.total, fecha: r.fecha, docTipo: r.docTipo, docNro: r.docNro, errores: r.errores }, coincide });
     }
 
     if (cuerpo.accion === 'emitir') {

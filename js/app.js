@@ -2800,8 +2800,9 @@ function emitirArcaModal(items, clientes, emisores, emisoresTodos, onDone) {
       <p class="small">CAE <span class="mono">${esc(comp.cae)}</span> · vence ${fdate(comp.cae_vto)}</p>
       ${comp.entorno === 'homologacion' ? '<p class="small" style="background:var(--warn-soft);padding:.5rem .7rem;border-radius:8px;margin-top:.6rem">Es una factura de <b>prueba</b>: no tiene validez fiscal.</p>' : ''}
       ${(comp.observaciones || []).length ? `<p class="small muted" style="margin-top:.6rem">Observaciones de ARCA: ${esc(comp.observaciones.join(' · '))}</p>` : ''}`,
-      `<button class="btn" data-close>Cerrar</button><button class="btn primary" id="imprimir">Imprimir factura</button>`);
+      `<button class="btn" data-close>Cerrar</button><button class="btn" id="verificar">Verificar en ARCA</button><button class="btn primary" id="imprimir">Imprimir factura</button>`);
     $('#imprimir', r.el).onclick = () => run(() => imprimirFacturaArca(comp.id, emisoresTodos));
+    $('#verificar', r.el).onclick = () => run(() => verificarFacturaArca(comp));
   });
 }
 
@@ -2821,6 +2822,29 @@ function lineasFactura(x, d) {
     if (Math.abs(suma - x.monto) > 0.009) lineas.push(linea(its.length ? 'Ajuste al total cobrado' : 'Servicio técnico', x.monto - suma));
   }
   return lineas;
+}
+
+// Verificar en ARCA: le pregunta a ARCA por la factura (en el entorno en que se emitió) y muestra si la tiene autorizada y si coincide con lo guardado
+async function verificarFacturaArca(comp) {
+  const r = await store.arca('verificar', { emisor_id: comp.emisor_id, comprobante_id: comp.id });
+  const a = r.arca, g = r.guardado;
+  const doc = (t, n) => +t === 99 ? 'Consumidor final' : `${TIPOS_DOC_ARCA[t] || 'Doc.'} ${n}`;
+  const dif = [];
+  if (a.existe) {
+    if (String(a.cae) !== String(g.cae)) dif.push(`el CAE (ARCA: ${a.cae}; GScom: ${g.cae || '—'})`);
+    if (Math.abs(a.total - g.total) >= 0.005) dif.push(`el total (ARCA: ${money(a.total)}; GScom: ${money(g.total)})`);
+    if (a.resultado === 'R') dif.push('ARCA la figura como rechazada');
+  }
+  const fila = (k, v) => `<tr><td class="muted">${k}</td><td>${v}</td></tr>`;
+  modal(`Verificación en ARCA · Factura C ${esc(r.numero)}`, `
+    ${r.entorno !== 'produccion' ? '<p class="small" style="background:var(--warn-soft);padding:.5rem .7rem;border-radius:8px;margin-bottom:.7rem">Consultada en el <b>entorno de pruebas</b> de ARCA (sin validez fiscal).</p>' : ''}
+    ${!a.existe ? `<div class="pill red" style="margin-bottom:.6rem">ARCA no tiene registrado este comprobante</div>${a.errores?.length ? `<p class="small muted">ARCA respondió: ${esc(a.errores.join(' · '))}</p>` : ''}`
+      : r.coincide ? '<div class="pill green" style="margin-bottom:.6rem">✓ ARCA la tiene autorizada y coincide con GScom</div>'
+      : `<div class="pill amber" style="margin-bottom:.6rem">ARCA la tiene, pero hay diferencias</div><p class="small">No coincide ${esc(dif.join(', ') || 'algún dato')}.</p>`}
+    ${a.existe ? `<table class="tbl small" style="margin-top:.4rem"><tbody>
+      ${fila('Fecha', fdate(a.fecha))}${fila('Total', `<b>${money(a.total)}</b>`)}${fila('Cliente', esc(doc(a.docTipo, a.docNro)))}
+      ${fila('CAE', `<span class="mono">${esc(a.cae)}</span>`)}${fila('Vencimiento del CAE', fdate(a.vto))}</tbody></table>` : ''}`,
+    `<button class="btn primary" data-close>Cerrar</button>`);
 }
 
 // Factura A4 con el mismo formato y datos que la que arma ARCA (ORIGINAL, DUPLICADO y TRIPLICADO, con el QR)
@@ -2980,7 +3004,7 @@ ROUTES.facturas = async ({ q }) => {
       <td>${pillFactura(x)}${x.cancelada ? ` <span class="pill red">${x.origen === 'cobro' ? 'Cobro anulado' : x.origen === 'venta' ? 'Anulada' : 'Entrega anulada'}${x.facturacion === 'emitida' ? ': falta nota de crédito' : ''}</span>` : ''}</td>
       <td class="right"><div class="fact-acc">${x.facturacion === 'pendiente' && !x.cancelada
         ? `${puedeArca ? `<button class="btn sm primary" data-arca="${x.clave}">Emitir en ARCA</button>` : ''}<button class="btn sm ${puedeArca ? '' : 'ok'}" data-emitir="${x.clave}">Marcar emitida</button>`
-        : x.arca ? `<button class="btn sm" data-imprimir="${x.clave}">Imprimir</button>` : `<button class="btn sm" data-fact="${x.clave}">Cambiar</button>`}</div></td></tr>`;
+        : x.arca ? `<button class="btn sm" data-verificar="${x.clave}" title="Consulta en ARCA si la factura figura autorizada y coincide">Verificar en ARCA</button><button class="btn sm" data-imprimir="${x.clave}">Imprimir</button>` : `<button class="btn sm" data-fact="${x.clave}">Cambiar</button>`}</div></td></tr>`;
     // Agrupado: una fila por cliente (en el orden en que aparece su primer comprobante); los que tienen uno solo quedan como fila común
     const grupos = [];
     if (agrupar) l.forEach(x => { const k = String(x.cliente_id ?? 0); let g = grupos.find(y => y.k === k); if (!g) grupos.push(g = { k, items: [] }); g.items.push(x); });
@@ -3021,6 +3045,7 @@ ROUTES.facturas = async ({ q }) => {
     $$('[data-arca]').forEach(b => b.onclick = () => emitirArcaModal([de(b.dataset.arca)], clientes, emisoresArca, emisores, () => render()));
     $$('[data-arca-grupo]').forEach(b => b.onclick = () => { const g = grupos.find(y => y.k === b.dataset.arcaGrupo); emitirArcaModal(g.items.filter(x => x.facturacion === 'pendiente' && !x.cancelada), clientes, emisoresArca, emisores, () => render()); });
     $$('[data-imprimir]').forEach(b => b.onclick = () => run(() => imprimirFacturaArca(de(b.dataset.imprimir).arca.id, emisores)));
+    $$('[data-verificar]').forEach(b => b.onclick = () => run(() => verificarFacturaArca(de(b.dataset.verificar).arca)));
   };
   $('#buscar').oninput = e => { texto = e.target.value.trim(); paint(); };
   $('#pdf-pend').onclick = () => run(() => imprimirDetalleFacturar(pendientes.slice().reverse().filter(x => matches(texto, `#${x.numero}`, nombreDe(x.cliente_id), x.factura_nro)), clientes));

@@ -16,6 +16,7 @@ export const AYUDA = [
 <p>Lo último que se agregó o cambió en GScom, de lo más nuevo a lo más viejo.</p>
 <h3>Noviembre 2026</h3>
 <ul>
+  <li><b>Verificar en ARCA:</b> botón en cada factura emitida que consulta en ARCA si figura autorizada y coincide.</li>
   <li><b>Detalle de la factura editable:</b> al emitir en ARCA se puede cambiar la descripción, la cantidad y el precio de cada línea, quitar o agregar líneas y cambiar el total, aunque no coincida con lo cobrado.</li>
   <li><b>Facturación electrónica con ARCA:</b> desde <a href="#/ayuda/facturas">Facturas</a> se emite la Factura C de cada emisor, con el mismo formato que la de ARCA (original, duplicado y triplicado, con QR y CAE). Ver <a href="#/ayuda/arca">Configurar la facturación con ARCA</a>.</li>
   <li><b>Datos del cliente desde ARCA:</b> al emitir, GScom consulta el CUIT y completa la razón social, la condición frente al IVA y el domicilio.</li>
@@ -154,6 +155,7 @@ export const AYUDA = [
   <li>Imprimí la factura: sale en ORIGINAL, DUPLICADO y TRIPLICADO, como la de ARCA. Para solo el original, en la impresión elegí la página 1.</li>
 </ol>
 <ul>
+  <li><b>Verificar en ARCA</b> (en cada factura emitida y al terminar de emitir): consulta en ARCA si la factura figura autorizada y si coincide con GScom (CAE, total, fecha, cliente). Las facturas de GScom no aparecen en <i>Comprobantes en línea</i>: en ARCA se ven en <b>Mis Comprobantes → Emitidos</b> (puede tardar hasta el día siguiente). Las de pruebas no aparecen en ningún servicio de ARCA.</li>
   <li>Una factura emitida no se borra: se anula con una <b>nota de crédito</b>. Por ahora la nota de crédito se hace en <b>Comprobantes en línea</b> de ARCA.</li>
   <li>Las facturas del <b>entorno de pruebas</b> no tienen validez fiscal y no marcan nada como facturado.</li>
   <li>Si la venta "No se factura", su recargo tampoco.</li>
