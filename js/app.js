@@ -2638,7 +2638,9 @@ function emitirArcaModal(items, clientes, emisores, emisoresTodos, onDone) {
     <table class="tbl small" style="margin-bottom:.8rem"><tbody>${items.map(x => `<tr><td><label style="display:flex;gap:.4rem;align-items:center"><input type="checkbox" data-sel="${x.clave}" checked> ${etiquetaComp(x)} #${x.numero}</label></td><td>${fdate(x.fechaRef)}</td><td class="num">${money(x.monto)}</td></tr>`).join('')}
       <tr><td colspan="2"><b>Total (Factura C)</b></td><td class="num"><b id="ae-total"></b></td></tr></tbody></table>
     <div class="row"><div class="field"><label>Cliente</label><select class="input" id="ae-doc"><option value="99" ${doc0 === 99 ? 'selected' : ''}>Consumidor final (sin identificar)</option><option value="96" ${doc0 === 96 ? 'selected' : ''}>DNI</option><option value="80" ${doc0 === 80 ? 'selected' : ''}>CUIT</option></select></div>
-      <div class="field"><label>N° de documento</label><input class="input" id="ae-nro" inputmode="numeric" value="${doc0 === 99 ? '' : esc(dig)}"></div></div>
+      <div class="field"><label>N° de documento</label><div style="display:flex;gap:.4rem"><input class="input" id="ae-nro" inputmode="numeric" value="${doc0 === 99 ? '' : esc(dig)}" style="flex:1">
+        <button class="btn" id="ae-buscar" type="button" title="Trae del padrón de ARCA la razón social, la condición frente al IVA y el domicilio de ese CUIT">Buscar en ARCA</button></div></div></div>
+    <div id="ae-padron" class="small" style="margin:-.3rem 0 .7rem"></div>
     <div class="row"><div class="field"><label>Nombre / razón social</label><input class="input" id="ae-nombre" value="${esc(c?.nombre || '')}" placeholder="Consumidor Final"></div>
       <div class="field"><label>Condición frente al IVA</label><select class="input" id="ae-cond">${COND_RECEPTOR.map(([k, l]) => `<option value="${k}" ${k === (doc0 === 99 ? 5 : COND_APP_A_ARCA[c?.condicion_iva] || 5) ? 'selected' : ''}>${l}</option>`).join('')}</select></div></div>
     <div class="row"><div class="field"><label>Domicilio</label><input class="input" id="ae-dom" value="${esc(c?.direccion || '')}"></div>
@@ -2658,10 +2660,39 @@ function emitirArcaModal(items, clientes, emisores, emisoresTodos, onDone) {
     const cf = $('#ae-doc', m.el).value === '99';
     $('#ae-nro', m.el).disabled = cf; if (cf) { $('#ae-nro', m.el).value = ''; $('#ae-cond', m.el).value = '5'; }
     $('#ae-cond', m.el).disabled = cf;
+    $('#ae-buscar', m.el).disabled = $('#ae-doc', m.el).value !== '80';
+  };
+  // Datos del CUIT según el padrón de ARCA: completa razón social y condición frente al IVA (y el domicilio, si estaba vacío)
+  let consultado = '';
+  const buscarPadron = async (aMano = false) => {
+    const nota = $('#ae-padron', m.el), cuit = soloDigitos($('#ae-nro', m.el).value);
+    if ($('#ae-doc', m.el).value !== '80' || !cuitOk(cuit)) { if (aMano) nota.innerHTML = '<span style="color:var(--bad)">Escribí un CUIT válido.</span>'; return; }
+    if (!aMano && consultado === cuit) return;
+    consultado = cuit;
+    nota.innerHTML = '<span class="muted">Consultando el padrón de ARCA…</span>';
+    try {
+      const p = await store.arca('padron', { emisor_id: emisorElegido().id, cuit });
+      if (soloDigitos($('#ae-nro', m.el).value) !== cuit) return;   // cambiaron el CUIT mientras tanto
+      const antes = $('#ae-nombre', m.el).value.trim();
+      if (p.nombre) $('#ae-nombre', m.el).value = p.nombre;
+      if (p.cond_iva) $('#ae-cond', m.el).value = String(p.cond_iva);
+      if (p.domicilio && !$('#ae-dom', m.el).value.trim()) $('#ae-dom', m.el).value = p.domicilio;
+      const cond = COND_RECEPTOR.find(([k]) => k === p.cond_iva)?.[1];
+      nota.innerHTML = `<span style="color:var(--ok)">✓ Según ARCA:</span> <b>${esc(p.nombre || 'sin nombre')}</b>${cond ? ` · ${esc(cond)}` : ' · <span class="muted">condición frente al IVA no informada: revisala</span>'}${p.estado && p.estado !== 'ACTIVO' ? ` · <b style="color:var(--bad)">CUIT ${esc(p.estado)}</b>` : ''}`
+        + (p.domicilio ? `<div class="muted">Domicilio fiscal: ${esc(p.domicilio)}</div>` : '')
+        + (antes && p.nombre && antes.toUpperCase() !== p.nombre.toUpperCase() ? `<div class="muted">En la ficha figuraba "${esc(antes)}": podés ponerlo en el domicilio si querés que aparezca.</div>` : '')
+        + ((p.avisos || []).length ? `<div class="muted">ARCA avisa: ${esc(p.avisos.join(' · '))}</div>` : '');
+    } catch (e) {
+      consultado = '';
+      nota.innerHTML = `<span style="color:var(--bad)">${esc(e.message)}</span>`;
+    }
   };
   $$('[data-sel]', m.el).forEach(x => x.onchange = repintar);
-  $('#ae-emisor', m.el).onchange = repintar; $('#ae-doc', m.el).onchange = repintar;
+  $('#ae-emisor', m.el).onchange = repintar; $('#ae-doc', m.el).onchange = () => { repintar(); buscarPadron(); };
+  $('#ae-buscar', m.el).onclick = () => buscarPadron(true);
+  $('#ae-nro', m.el).onchange = () => buscarPadron();
   repintar();
+  buscarPadron();
   $('#ok', m.el).onclick = () => run(async () => {
     const sel = elegidos(); if (!sel.length) return toast('No elegiste ningún comprobante', true);
     const e = emisorElegido(), docTipo = +$('#ae-doc', m.el).value, nro = soloDigitos($('#ae-nro', m.el).value);

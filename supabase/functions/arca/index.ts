@@ -30,9 +30,13 @@ const falla = (m: string): never => { throw new ErrorUsuario(m); };
 
 // ---------- Direcciones de ARCA (siguen siendo *.afip.gov.ar) ----------
 export const URLS = {
-  homologacion: { wsaa: 'https://wsaahomo.afip.gov.ar/ws/services/LoginCms', wsfe: 'https://wswhomo.afip.gov.ar/wsfev1/service.asmx' },
-  produccion: { wsaa: 'https://wsaa.afip.gov.ar/ws/services/LoginCms', wsfe: 'https://servicios1.afip.gov.ar/wsfev1/service.asmx' },
+  homologacion: { wsaa: 'https://wsaahomo.afip.gov.ar/ws/services/LoginCms', wsfe: 'https://wswhomo.afip.gov.ar/wsfev1/service.asmx',
+    padron: 'https://awshomo.afip.gov.ar/sr-padron/webservices/personaServiceA5' },
+  produccion: { wsaa: 'https://wsaa.afip.gov.ar/ws/services/LoginCms', wsfe: 'https://servicios1.afip.gov.ar/wsfev1/service.asmx',
+    padron: 'https://aws.afip.gov.ar/sr-padron/webservices/personaServiceA5' },
 } as const;
+// Servicio de ARCA para consultar el padrón (constancia de inscripción): razón social, domicilio fiscal e impuestos de un CUIT
+export const SERVICIO_PADRON = 'ws_sr_constancia_inscripcion';
 export type Entorno = keyof typeof URLS;
 
 // ---------- Utilidades ----------
@@ -119,7 +123,10 @@ export function leerLoginCms(respuesta: string) {
   if (!token || !sign) return { error: 'ARCA no devolvió el ticket de acceso.' };
   return { token, sign, vence: vence ? new Date(vence) : new Date(Date.now() + 11 * 3600_000) };
 }
-export function mensajeWsaa(msg: string, entorno: Entorno = 'produccion') {
+export function mensajeWsaa(msg: string, entorno: Entorno = 'produccion', servicio = 'wsfe') {
+  if (servicio === SERVICIO_PADRON && /notAuthorized|no autorizado|computador fiscal/i.test(msg)) return entorno === 'homologacion'
+    ? 'El certificado de pruebas todavía no está autorizado para consultar el padrón. En ARCA, servicio "WSASS - Autogestión Certificados Homologación" → Crear autorización a servicio: elegí el alias del certificado (gscom-homo), tu CUIT y el servicio "ws_sr_constancia_inscripcion".'
+    : 'El certificado todavía no está autorizado para consultar el padrón. En ARCA, Administrador de Relaciones de Clave Fiscal → Nueva relación: elegí el servicio "Consulta de Constancia de Inscripción" (ws_sr_constancia_inscripcion) y, como representante (Computador Fiscal), el alias del certificado (gscom-prod).';
   if (/alreadyAuthenticated/i.test(msg)) return 'ARCA indica que ya hay un acceso vigente para este certificado y no deja pedir otro hasta que venza (hasta 12 horas). Esperá un rato y probá de nuevo.';
   if (/cert\.untrusted|certificado.*no.*confi|untrusted|blacklist|bloqueado/i.test(msg)) return 'ARCA no reconoce el certificado. Revisá que lo hayas generado en el entorno correcto (el de pruebas o el real) y que sea el que devolvió ARCA.';
   if (/notAuthorized|no autorizado|computador fiscal/i.test(msg)) return entorno === 'homologacion'
@@ -155,14 +162,38 @@ export function leerPuntosVenta(xml: string) {
 }
 
 // ---------- Credenciales y ticket (guardados en la base) ----------
-async function ticketDe(admin: any, emisorId: number, entorno: Entorno, cred: { certificado: string; clave_privada: string }) {
-  const { data: t } = await admin.from('arca_tokens').select('*').eq('emisor_id', emisorId).eq('entorno', entorno).maybeSingle();
+// Un ticket por emisor, entorno y servicio (el de facturar no sirve para el padrón y viceversa)
+async function ticketDe(admin: any, emisorId: number, entorno: Entorno, cred: { certificado: string; clave_privada: string }, servicio = 'wsfe') {
+  const { data: t } = await admin.from('arca_tokens').select('*').eq('emisor_id', emisorId).eq('entorno', entorno).eq('servicio', servicio).maybeSingle();
   if (t && new Date(t.vence).getTime() - Date.now() > 5 * 60_000) return { token: t.token as string, sign: t.sign as string };
-  const resp = await postXml(URLS[entorno].wsaa, sobreLoginCms(armarLoginCms(cred.certificado, cred.clave_privada)), '');
+  const resp = await postXml(URLS[entorno].wsaa, sobreLoginCms(armarLoginCms(cred.certificado, cred.clave_privada, servicio)), '');
   const r = leerLoginCms(resp);
-  if ('error' in r) return falla(mensajeWsaa(r.error!, entorno));
-  await admin.from('arca_tokens').upsert({ emisor_id: emisorId, entorno, token: r.token, sign: r.sign, vence: r.vence.toISOString() });
+  if ('error' in r) return falla(mensajeWsaa(r.error!, entorno, servicio));
+  await admin.from('arca_tokens').upsert({ emisor_id: emisorId, entorno, servicio, token: r.token, sign: r.sign, vence: r.vence.toISOString() });
   return { token: r.token!, sign: r.sign! };
+}
+
+// ---------- Padrón: datos de un CUIT (constancia de inscripción, servicio A5) ----------
+export const sobrePadron = (a: { token: string; sign: string; cuit: string }, idPersona: string) =>
+  `<?xml version="1.0" encoding="UTF-8"?><soapenv:Envelope xmlns:soapenv="http://schemas.xmlsoap.org/soap/envelope/" xmlns:a5="http://a5.soap.ws.server.puc.sr/"><soapenv:Header/><soapenv:Body>` +
+  `<a5:getPersona_v2><token>${escXml(a.token)}</token><sign>${escXml(a.sign)}</sign><cuitRepresentada>${a.cuit}</cuitRepresentada><idPersona>${idPersona}</idPersona></a5:getPersona_v2></soapenv:Body></soapenv:Envelope>`;
+// Lee la respuesta: nombre (razón social o apellido y nombre), domicilio fiscal y la condición frente al IVA que se deduce de sus impuestos
+export function leerPadron(xml: string) {
+  const f = etiqueta(xml, 'faultstring');
+  if (f) return { error: desescXml(f) };
+  const txt = (bloque: string | null, tag: string) => { const v = bloque ? etiqueta(bloque, tag) : null; return v == null ? '' : desescXml(v).trim(); };
+  const gen = etiqueta(xml, 'datosGenerales'), errC = etiqueta(xml, 'errorConstancia');
+  const fuente = gen ?? errC;
+  if (!fuente) return { error: 'ARCA no devolvió datos para ese CUIT.' };
+  const nombre = txt(fuente, 'razonSocial') || [txt(fuente, 'apellido'), txt(fuente, 'nombre')].filter(Boolean).join(' ');
+  const dom = gen ? etiqueta(gen, 'domicilioFiscal') : null;
+  const domicilio = dom ? [txt(dom, 'direccion'), [txt(dom, 'localidad'), txt(dom, 'descripcionProvincia')].filter(Boolean).join(', ')].filter(Boolean).join(' - ') : '';
+  const impuestos = todas(etiqueta(xml, 'datosRegimenGeneral') ?? '', 'impuesto').map(i => +(etiqueta(i, 'idImpuesto') ?? 0));
+  const mono = !!etiqueta(xml, 'datosMonotributo');
+  // 20 = Monotributo, 30 = IVA (responsable inscripto), 32 = IVA exento
+  const condIva = mono ? 6 : impuestos.includes(30) ? 1 : impuestos.includes(32) ? 4 : null;
+  const avisos = todas(errC ?? '', 'error').map(e => desescXml(e).trim()).filter(Boolean);
+  return { nombre, domicilio, cond_iva: condIva, estado: txt(gen, 'estadoClave'), avisos };
 }
 
 // ---------- Emisión de comprobantes (Factura C) ----------
@@ -410,6 +441,18 @@ export async function manejar(req: Request) {
         falla(`ARCA respondió: ${errores.join(' · ')}`);
       }
       return json({ ok: true, entorno, puntos });
+    }
+
+    // Datos de un CUIT según el padrón de ARCA (con el certificado de este emisor). Solo consulta: no guarda nada.
+    if (cuerpo.accion === 'padron') {
+      const id = soloDigitos(cuerpo.cuit);
+      if (!cuitValido(id)) falla('El CUIT no es válido.');
+      if (!cuitValido(cuit)) falla('Primero cargá y guardá un CUIT válido para este emisor.');
+      if (!cred?.certificado) falla('Este emisor todavía no tiene un certificado cargado en este entorno.');
+      const tk = await ticketDe(admin, emisorId, entorno, cred, SERVICIO_PADRON);
+      const r = leerPadron(await postXml(URLS[entorno].padron, sobrePadron({ ...tk, cuit }, id), ''));
+      if ('error' in r) falla(/no existe/i.test(r.error!) ? 'ARCA no tiene registrado ese CUIT.' : `ARCA respondió: ${r.error}`);
+      return json({ ok: true, cuit: id, ...r });
     }
 
     if (cuerpo.accion === 'emitir') {
