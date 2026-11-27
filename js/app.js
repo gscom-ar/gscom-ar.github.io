@@ -5255,7 +5255,7 @@ ROUTES.ajustes = async () => {
     <p class="small muted" style="margin-bottom:.6rem">Compras → Ingresar mercadería → "Cargar desde factura". Costo estimado de cada lectura; el detalle real está en la consola de Anthropic.</p>
     <div id="uso-ia" class="small muted">Cargando…</div></div>
   <div class="card card-pad" style="margin-top:1rem"><h2>Facturación electrónica (ARCA)</h2>
-    <p class="small muted" style="margin-bottom:.8rem">Para emitir facturas con CAE sin salir de GScom. Primero se prueba en el entorno de pruebas de ARCA (no tiene validez fiscal) y recién después se pasa al real.</p>
+    <p class="small muted" style="margin-bottom:.8rem">Para emitir facturas con CAE sin salir de GScom. Cargá a cada persona o negocio que factura (cada CUIT, con su certificado y su punto de venta): al emitir, elegís quién factura. Primero se prueba en el entorno de pruebas de ARCA (no tiene validez fiscal) y recién después se pasa al real.</p>
     <div id="arca" class="small muted">Cargando…</div></div>
   <div class="card card-pad" style="margin-top:1rem"><h2>Esta computadora</h2>
     <p class="small muted" style="margin-bottom:.8rem">Se guarda solo en este navegador: cada PC puede tener su propio tiempo (por ejemplo, 1 hora en el local y "Nunca" en tu casa).</p>
@@ -5281,56 +5281,85 @@ ROUTES.ajustes = async () => {
   if ($('#reset')) $('#reset').onclick = () => { if (confirm('¿Borrar todo lo cargado y volver a los datos de ejemplo?')) { resetDemo(); cart = carritoVacio(); prodSel.clear(); toast('Datos restablecidos'); go('#/inicio'); } };
 };
 
-// Facturación electrónica con ARCA (Ajustes): datos del emisor, certificado y prueba de conexión
+// Facturación electrónica con ARCA (Ajustes): lista de emisores (cada CUIT con su certificado y punto de venta)
 const cuitOk = c => { c = soloDigitos(c); if (!/^\d{11}$/.test(c)) return false; const s = [5, 4, 3, 2, 7, 6, 5, 4, 3, 2].reduce((a, p, i) => a + p * +c[i], 0); const d = 11 - (s % 11); return (d === 11 ? 0 : d === 10 ? 9 : d) === +c[10]; };
+const cuitFmt = c => String(c).replace(/^(\d{2})(\d{8})(\d)$/, '$1-$2-$3');
+let arcaSel = null;   // emisor abierto: su id, 'nuevo', o null
 async function pintarArca() {
   const box = $('#arca'); if (!box) return;
-  const [n, est] = await Promise.all([store.negocio(), store.arca('estado').catch(e => ({ error: e.message }))]);
+  const emisores = await store.arcaEmisores().catch(e => ({ error: e.message }));
   box.className = '';
-  const real = n.arca_entorno === 'produccion';
-  if (est.error) { box.innerHTML = `<div class="small" style="background:var(--warn-soft);padding:.6rem .8rem;border-radius:8px">${esc(est.error)}<br><span class="muted">Hace falta correr el SQL 64 y publicar la función "arca" en Supabase.</span></div>`; return; }
+  if (emisores.error) { box.innerHTML = `<div class="small" style="background:var(--warn-soft);padding:.6rem .8rem;border-radius:8px">${esc(emisores.error)}<br><span class="muted">Hace falta correr los SQL 64 y 65 y publicar la función "arca" en Supabase.</span></div>`; return; }
+  box.innerHTML = `${emisores.length ? `<table class="tbl small"><thead><tr><th>Emisor</th><th>CUIT</th><th>Entorno</th><th>Pto. de venta</th><th></th></tr></thead><tbody>
+    ${emisores.map(e => `<tr${e.activo ? '' : ' style="opacity:.55"'}><td><b>${esc(e.nombre)}</b>${e.razon_social && e.razon_social !== e.nombre ? `<div class="small muted">${esc(e.razon_social)}</div>` : ''}${e.activo ? '' : ' <span class="pill gray">de baja</span>'}</td>
+      <td class="mono nowrap">${cuitFmt(e.cuit)}</td><td>${e.entorno === 'produccion' ? '<span class="pill green">Real</span>' : '<span class="pill amber">Pruebas</span>'}</td>
+      <td class="mono">${e.pto_venta ? String(e.pto_venta).padStart(4, '0') : '—'}</td><td class="right"><button class="btn sm" data-em="${e.id}">${arcaSel === e.id ? 'Cerrar' : 'Configurar'}</button></td></tr>`).join('')}</tbody></table>`
+    : '<p class="small muted">Todavía no hay emisores cargados.</p>'}
+    ${arcaSel === 'nuevo' ? '' : '<button class="btn" id="arca-nuevo" style="margin-top:.7rem">+ Agregar emisor</button>'}<div id="arca-det" style="margin-top:1rem"></div>`;
+  $$('[data-em]', box).forEach(b => b.onclick = () => { arcaSel = arcaSel === +b.dataset.em ? null : +b.dataset.em; pintarArca(); });
+  if ($('#arca-nuevo')) $('#arca-nuevo').onclick = () => { arcaSel = 'nuevo'; pintarArca(); };
+  if (arcaSel != null) pintarEmisorArca(emisores, arcaSel);
+}
+
+async function pintarEmisorArca(emisores, sel) {
+  const det = $('#arca-det'); if (!det) return;
+  const e = sel === 'nuevo' ? null : emisores.find(x => x.id === sel);
+  if (sel !== 'nuevo' && !e) { arcaSel = null; return; }
+  const est = e ? await store.arca('estado', { emisor_id: e.id }).catch(x => ({ error: x.message })) : null;
+  if (est?.error) { det.innerHTML = `<div class="small" style="background:var(--warn-soft);padding:.6rem .8rem;border-radius:8px">${esc(est.error)}</div>`; return; }
+  const real = e?.entorno === 'produccion';
   const ok = t => `<span class="pill green">${t}</span>`, falta = t => `<span class="pill amber">${t}</span>`;
-  box.innerHTML = `
+  det.innerHTML = `<div style="border:1px solid var(--line);border-radius:10px;padding:1rem">
+  <h3 style="margin-bottom:.7rem">${e ? esc(e.nombre) : 'Nuevo emisor'}</h3>
   <div class="row">
-    <div class="field"><label>CUIT del negocio</label><input class="input" id="arca-cuit" inputmode="numeric" placeholder="20-12345678-6" value="${esc(n.arca_cuit || '')}"></div>
-    <div class="field"><label>Nombre y apellido / razón social</label><input class="input" id="arca-rs" value="${esc(n.arca_razon_social || '')}"></div></div>
+    <div class="field"><label>Nombre para reconocerlo <span class="muted">(es el que ves al elegir quién factura)</span></label><input class="input" id="arca-nom" value="${esc(e?.nombre || '')}" placeholder="ej: Hugo"></div>
+    <div class="field"><label>CUIT</label><input class="input" id="arca-cuit" inputmode="numeric" placeholder="20-12345678-6" value="${esc(e ? cuitFmt(e.cuit) : '')}" ${est?.tiene_clave ? 'disabled title="Ya tiene un pedido de certificado con este CUIT: para otro CUIT, creá otro emisor"' : ''}></div></div>
   <div class="row">
-    <div class="field"><label>Domicilio comercial</label><input class="input" id="arca-dom" value="${esc(n.arca_domicilio || '')}"></div>
-    <div class="field"><label>Inicio de actividades</label><input class="input" id="arca-ini" type="date" value="${esc(n.arca_inicio_actividades || '')}"></div></div>
+    <div class="field"><label>Nombre y apellido / razón social <span class="muted">(como figura en ARCA)</span></label><input class="input" id="arca-rs" value="${esc(e?.razon_social || '')}"></div>
+    <div class="field"><label>Domicilio comercial</label><input class="input" id="arca-dom" value="${esc(e?.domicilio || '')}"></div></div>
+  <div class="row">
+    <div class="field"><label>Inicio de actividades</label><input class="input" id="arca-ini" type="date" value="${esc(e?.inicio_actividades || '')}"></div>
+    <div class="field"><label>Punto de venta</label><input class="input" id="arca-pv" type="number" min="1" max="99999" step="1" value="${e?.pto_venta ?? ''}" placeholder="se completa al probar la conexión"></div></div>
   <div class="row">
     <div class="field"><label>Condición frente al IVA</label><input class="input" value="Monotributo (Factura C)" disabled></div>
-    <div class="field"><label>Punto de venta</label><input class="input" id="arca-pv" type="number" min="1" max="99999" step="1" value="${n.arca_pto_venta ?? ''}" placeholder="se completa al probar la conexión"></div></div>
-  <div class="field"><label>Entorno</label><select class="input" id="arca-ent" style="max-width:340px"><option value="homologacion" ${real ? '' : 'selected'}>Pruebas de ARCA (no vale como factura)</option><option value="produccion" ${real ? 'selected' : ''}>Real (facturas con validez fiscal)</option></select></div>
-  <button class="btn primary" id="arca-guardar">Guardar datos</button>
-  <hr style="margin:1.2rem 0;border:0;border-top:1px solid var(--line)">
+    <div class="field"><label>Entorno</label><select class="input" id="arca-ent"><option value="homologacion" ${real ? '' : 'selected'}>Pruebas de ARCA (no vale como factura)</option><option value="produccion" ${real ? 'selected' : ''}>Real (facturas con validez fiscal)</option></select></div></div>
+  <div style="display:flex;gap:.5rem;flex-wrap:wrap"><button class="btn primary" id="arca-guardar">${e ? 'Guardar datos' : 'Crear emisor'}</button>
+    ${e ? `<button class="btn ${e.activo ? 'danger' : ''}" id="arca-baja">${e.activo ? 'Dar de baja' : 'Reactivar'}</button>` : ''}</div>
+  ${e ? `<hr style="margin:1.2rem 0;border:0;border-top:1px solid var(--line)">
   <h3 style="margin-bottom:.5rem">Conexión con ARCA — ${real ? 'entorno real' : 'entorno de pruebas'}</h3>
   <div style="display:flex;gap:.4rem;flex-wrap:wrap;margin-bottom:.8rem">
     ${est.tiene_clave ? ok('Pedido de certificado generado') : falta('Falta generar el pedido de certificado')}
     ${est.tiene_certificado ? ok(`Certificado cargado${est.certificado_vence ? ` · vence ${fdate(est.certificado_vence)}` : ''}`) : falta('Falta cargar el certificado')}
-    ${n.arca_pto_venta ? ok(`Punto de venta ${String(n.arca_pto_venta).padStart(4, '0')}`) : falta('Falta elegir el punto de venta')}</div>
-  <div id="arca-pasos"></div>`;
+    ${e.pto_venta ? ok(`Punto de venta ${String(e.pto_venta).padStart(4, '0')}`) : falta('Falta elegir el punto de venta')}</div>
+  <div id="arca-pasos"></div>` : '<p class="small muted" style="margin-top:.8rem">Al crearlo vas a poder generar su certificado y probar la conexión con ARCA.</p>'}</div>`;
 
-  const guardar = async (extra = {}) => {
-    const cuit = soloDigitos($('#arca-cuit').value);
-    if (cuit && !cuitOk(cuit)) { toast('El CUIT no es válido (revisá los 11 números)', true); return false; }
-    const pv = $('#arca-pv').value === '' ? null : +$('#arca-pv').value;
-    await store.guardarNegocio({ arca_cuit: cuit, arca_razon_social: $('#arca-rs').value.trim(), arca_domicilio: $('#arca-dom').value.trim(),
-      arca_inicio_actividades: $('#arca-ini').value || null, arca_pto_venta: pv, arca_condicion: 'Monotributo', ...extra });
-    return true;
+  const leer = (extra = {}) => {
+    const nombre = $('#arca-nom').value.trim(), cuit = soloDigitos($('#arca-cuit').value);
+    if (!nombre) { toast('Poné un nombre para reconocer al emisor', true); return null; }
+    if (!cuitOk(cuit)) { toast('El CUIT no es válido (revisá los 11 números)', true); return null; }
+    if (emisores.some(x => x.cuit === cuit && x.id !== e?.id)) { toast('Ese CUIT ya está cargado como otro emisor', true); return null; }
+    return { nombre, cuit, razon_social: $('#arca-rs').value.trim(), domicilio: $('#arca-dom').value.trim(), inicio_actividades: $('#arca-ini').value || null,
+      pto_venta: $('#arca-pv').value === '' ? null : +$('#arca-pv').value, entorno: $('#arca-ent').value, condicion: 'Monotributo', ...extra };
   };
-  $('#arca-guardar').onclick = () => run(async () => { if (await guardar()) { toast('Datos guardados'); pintarArca(); } });
-  $('#arca-ent').onchange = e => run(async () => {
-    if (e.target.value === 'produccion' && !confirm('Entorno REAL: las facturas que se emitan tienen validez fiscal. ¿Seguro que querés cambiar?')) { e.target.value = 'homologacion'; return; }
-    if (await guardar({ arca_entorno: e.target.value })) pintarArca();
+  const guardar = async datos => { const r = await store.guardarArcaEmisor({ id: e?.id, ...datos }); arcaSel = r.id; return r; };
+  $('#arca-guardar').onclick = () => run(async () => { const d = leer(); if (!d) return; await guardar(d); toast(e ? 'Datos guardados' : 'Emisor creado'); pintarArca(); });
+  if (!e) return;
+  $('#arca-baja').onclick = () => run(async () => {
+    if (e.activo && !confirm(`¿Dar de baja a ${e.nombre}? Deja de aparecer al elegir quién factura. Se puede reactivar cuando quieras.`)) return;
+    await store.guardarArcaEmisor({ id: e.id, activo: !e.activo }); toast(e.activo ? 'Emisor dado de baja' : 'Emisor reactivado'); pintarArca();
+  });
+  $('#arca-ent').onchange = ev => run(async () => {
+    if (ev.target.value === 'produccion' && !confirm('Entorno REAL: las facturas que se emitan tienen validez fiscal, y hace falta el certificado real de este CUIT (distinto del de pruebas). ¿Seguro?')) { ev.target.value = 'homologacion'; return; }
+    const d = leer(); if (!d) { ev.target.value = e.entorno; return; }
+    await guardar(d); pintarArca();
   });
 
   const portal = real
-    ? `En ARCA, con tu clave fiscal: entrá al servicio <b>Administración de Certificados Digitales</b> → elegí tu CUIT → <b>Agregar alias</b> → escribí el alias <b>gscom-prod</b> y pegá el pedido → te devuelve el certificado (.crt) para copiar. Después, en <b>Administrador de Relaciones de Clave Fiscal</b> → <b>Nueva relación</b> → servicio: ARCA → WebService → <b>Facturación Electrónica</b>; como representante elegí el alias <b>gscom-prod</b>.`
-    : `En ARCA, con tu clave fiscal: agregá el servicio <b>WSASS - Autogestión Certificados Homologación</b> (en Administrador de Relaciones de Clave Fiscal → Adherir Servicio) y entrá → <b>Nuevo certificado</b> → nombre <b>gscom-homo</b>, pegá el pedido → te devuelve el certificado (.crt) para copiar. Después, en el mismo servicio → <b>Crear autorización a servicio</b> → elegí el alias y el servicio <b>wsfe</b> (Facturación Electrónica).`;
-  const pasos = $('#arca-pasos');
-  const pintarPasos = (csr = est.csr) => {
-    pasos.innerHTML = `
-    <div class="small" style="margin-bottom:1rem"><b>1. Pedido de certificado.</b> GScom genera la clave privada y la guarda en su base, sin que salga de ahí. Lo único que se sube a ARCA es este pedido.
+    ? `En ARCA, entrando con la clave fiscal de <b>${esc(e.nombre)}</b>: servicio <b>Administración de Certificados Digitales</b> → elegí el CUIT → <b>Agregar alias</b> → escribí el alias <b>gscom-prod</b> y pegá el pedido → te devuelve el certificado (.crt) para copiar. Después, en <b>Administrador de Relaciones de Clave Fiscal</b> → <b>Nueva relación</b> → servicio: ARCA → WebService → <b>Facturación Electrónica</b>; como representante elegí el alias <b>gscom-prod</b>.`
+    : `En ARCA, entrando con la clave fiscal de <b>${esc(e.nombre)}</b>: agregá el servicio <b>WSASS - Autogestión Certificados Homologación</b> (en Administrador de Relaciones de Clave Fiscal → Adherir Servicio) y entrá → <b>Nuevo certificado</b> → nombre <b>gscom-homo</b>, pegá el pedido → te devuelve el certificado (.crt) para copiar. Después, en el mismo servicio → <b>Crear autorización a servicio</b> → elegí el alias y el servicio <b>wsfe</b> (Facturación Electrónica).`;
+  const csr = est.csr, pasos = $('#arca-pasos');
+  pasos.innerHTML = `
+    <div class="small" style="margin-bottom:1rem"><b>1. Pedido de certificado.</b> GScom genera la clave privada de este emisor y la guarda en su base, sin que salga de ahí. Lo único que se sube a ARCA es este pedido.
       <div style="margin-top:.5rem"><button class="btn" id="arca-csr">${est.tiene_clave ? 'Generar un pedido nuevo' : 'Generar pedido de certificado'}</button></div>
       ${csr ? `<textarea class="input mono" id="arca-csr-txt" readonly rows="7" style="margin-top:.6rem;font-size:.72rem">${esc(csr)}</textarea>
         <div style="margin-top:.4rem;display:flex;gap:.4rem"><button class="btn sm" id="arca-copiar">Copiar</button><button class="btn sm" id="arca-bajar">Descargar .csr</button></div>
@@ -5338,36 +5367,33 @@ async function pintarArca() {
     <div class="small" style="margin-bottom:1rem"><b>2. Certificado.</b> Pegá acá el certificado que te devolvió ARCA (empieza con <span class="mono">-----BEGIN CERTIFICATE-----</span>).
       <textarea class="input mono" id="arca-crt" rows="5" style="margin-top:.5rem;font-size:.72rem" placeholder="-----BEGIN CERTIFICATE-----"></textarea>
       <div style="margin-top:.4rem"><button class="btn" id="arca-guardar-crt">Guardar certificado</button></div></div>
-    <div class="small"><b>3. Probar la conexión.</b> Entra a ARCA con el certificado y trae los puntos de venta que tenés habilitados para facturar desde un sistema.
+    <div class="small"><b>3. Probar la conexión.</b> Entra a ARCA con el certificado y trae los puntos de venta que este CUIT tiene habilitados para facturar desde un sistema.
       <div style="margin-top:.5rem"><button class="btn primary" id="arca-probar">Probar conexión</button></div><div id="arca-res" style="margin-top:.7rem"></div></div>`;
-    $('#arca-csr').onclick = () => run(async () => {
-      if (est.tiene_certificado && !confirm('Ya hay un certificado cargado. Si generás un pedido nuevo, el actual deja de servir y vas a tener que pedir otro a ARCA. ¿Seguís?')) return;
-      if (!(await guardar())) return;
-      await store.arca('generar_csr', { forzar: true });
-      toast('Pedido generado'); pintarArca();   // al repintar, la función devuelve el pedido para mostrarlo
-    });
-    if (csr) {
-      $('#arca-copiar').onclick = () => navigator.clipboard.writeText(csr).then(() => toast('Pedido copiado'), () => { $('#arca-csr-txt').select(); toast('Seleccionado: copialo con Ctrl+C'); });
-      $('#arca-bajar').onclick = () => { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([csr], { type: 'application/x-pem-file' })); a.download = `gscom-${real ? 'prod' : 'homo'}.csr`; a.click(); URL.revokeObjectURL(a.href); };
-    }
-    $('#arca-guardar-crt').onclick = () => run(async () => {
-      const r = await store.arca('guardar_certificado', { certificado: $('#arca-crt').value });
-      toast(`Certificado guardado (vence ${fdate(r.vence)})`); pintarArca();
-    });
-    $('#arca-probar').onclick = () => run(async () => {
-      const b = $('#arca-probar'); b.disabled = true; b.textContent = 'Conectando…';
-      try {
-        const r = await store.arca('probar');
-        const habilitados = r.puntos.filter(p => !p.baja && !p.bloqueado);
-        $('#arca-res').innerHTML = `<div class="pill green" style="margin-bottom:.5rem">Conexión con ARCA correcta</div>` + (habilitados.length
-          ? `<table class="tbl small"><thead><tr><th>Punto de venta</th><th>Sistema</th><th></th></tr></thead><tbody>${habilitados.map(p => `<tr><td class="mono">${String(p.numero).padStart(4, '0')}</td><td>${esc(p.tipo)}</td>
-              <td class="right">${+n.arca_pto_venta === p.numero ? '<span class="pill green">en uso</span>' : `<button class="btn sm ok" data-pv="${p.numero}">Usar este</button>`}</td></tr>`).join('')}</tbody></table>`
-          : `<div class="small" style="background:var(--warn-soft);padding:.6rem .8rem;border-radius:8px">${esc(r.aviso || 'ARCA no devolvió puntos de venta.')}<br>Tenés que dar de alta uno: en ARCA, servicio <b>Administración de puntos de venta y domicilios</b> → <b>A/B/M de puntos de venta</b> → <b>Agregar</b> → sistema <b>"RECE para aplicativo y web services"</b> y tu domicilio comercial. Después volvé y probá de nuevo.</div>`);
-        $$('[data-pv]', $('#arca-res')).forEach(x => x.onclick = () => run(async () => { await store.guardarNegocio({ arca_pto_venta: +x.dataset.pv }); toast('Punto de venta guardado'); pintarArca(); }));
-      } finally { b.disabled = false; b.textContent = 'Probar conexión'; }
-    });
-  };
-  pintarPasos();
+  $('#arca-csr').onclick = () => run(async () => {
+    if (est.tiene_certificado && !confirm('Ya hay un certificado cargado. Si generás un pedido nuevo, el actual deja de servir y vas a tener que pedir otro a ARCA. ¿Seguís?')) return;
+    await store.arca('generar_csr', { emisor_id: e.id, forzar: true });
+    toast('Pedido generado'); pintarArca();   // al repintar, la función devuelve el pedido para mostrarlo
+  });
+  if (csr) {
+    $('#arca-copiar').onclick = () => navigator.clipboard.writeText(csr).then(() => toast('Pedido copiado'), () => { $('#arca-csr-txt').select(); toast('Seleccionado: copialo con Ctrl+C'); });
+    $('#arca-bajar').onclick = () => { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([csr], { type: 'application/x-pem-file' })); a.download = `gscom-${e.cuit}-${real ? 'prod' : 'homo'}.csr`; a.click(); URL.revokeObjectURL(a.href); };
+  }
+  $('#arca-guardar-crt').onclick = () => run(async () => {
+    const r = await store.arca('guardar_certificado', { emisor_id: e.id, certificado: $('#arca-crt').value });
+    toast(`Certificado guardado (vence ${fdate(r.vence)})`); pintarArca();
+  });
+  $('#arca-probar').onclick = () => run(async () => {
+    const b = $('#arca-probar'); b.disabled = true; b.textContent = 'Conectando…';
+    try {
+      const r = await store.arca('probar', { emisor_id: e.id });
+      const habilitados = r.puntos.filter(p => !p.baja && !p.bloqueado);
+      $('#arca-res').innerHTML = `<div class="pill green" style="margin-bottom:.5rem">Conexión con ARCA correcta</div>` + (habilitados.length
+        ? `<table class="tbl small"><thead><tr><th>Punto de venta</th><th>Sistema</th><th></th></tr></thead><tbody>${habilitados.map(p => `<tr><td class="mono">${String(p.numero).padStart(4, '0')}</td><td>${esc(p.tipo)}</td>
+            <td class="right">${+e.pto_venta === p.numero ? '<span class="pill green">en uso</span>' : `<button class="btn sm ok" data-pv="${p.numero}">Usar este</button>`}</td></tr>`).join('')}</tbody></table>`
+        : `<div class="small" style="background:var(--warn-soft);padding:.6rem .8rem;border-radius:8px">${esc(r.aviso || 'ARCA no devolvió puntos de venta.')}<br>Tenés que dar de alta uno: en ARCA, servicio <b>Administración de puntos de venta y domicilios</b> → <b>A/B/M de puntos de venta</b> → <b>Agregar</b> → sistema <b>"RECE para aplicativo y web services"</b> y el domicilio comercial. Después volvé y probá de nuevo.</div>`);
+      $$('[data-pv]', $('#arca-res')).forEach(x => x.onclick = () => run(async () => { await store.guardarArcaEmisor({ id: e.id, pto_venta: +x.dataset.pv }); toast('Punto de venta guardado'); pintarArca(); }));
+    } finally { b.disabled = false; b.textContent = 'Probar conexión'; }
+  });
 }
 
 // Planes de pago con recargo (Ajustes)

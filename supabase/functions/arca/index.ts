@@ -10,7 +10,8 @@
 //                                     "pedido de certificado" (CSR) que se sube a ARCA
 //   guardar_certificado { certificado } → guarda el certificado que devolvió ARCA (verifica que corresponda a la clave)
 //   probar                          → entra a ARCA con el certificado y lista los puntos de venta habilitados
-// El CUIT y el entorno (homologación / producción) salen de la tabla negocio, no del pedido.
+// Todas llevan { emisor_id }: el CUIT, el punto de venta y el entorno (homologación / producción) salen de la tabla
+// arca_emisores, no del pedido. Cada emisor tiene su propia clave, certificado y ticket de acceso.
 // En Supabase: publicarla con "Verify JWT" ACTIVADO (es lo normal).
 // =====================================================================
 import { createClient } from 'npm:@supabase/supabase-js@2';
@@ -150,13 +151,13 @@ export function leerPuntosVenta(xml: string) {
 }
 
 // ---------- Credenciales y ticket (guardados en la base) ----------
-async function ticketDe(admin: any, entorno: Entorno, cred: { certificado: string; clave_privada: string }) {
-  const { data: t } = await admin.from('arca_tokens').select('*').eq('entorno', entorno).maybeSingle();
+async function ticketDe(admin: any, emisorId: number, entorno: Entorno, cred: { certificado: string; clave_privada: string }) {
+  const { data: t } = await admin.from('arca_tokens').select('*').eq('emisor_id', emisorId).eq('entorno', entorno).maybeSingle();
   if (t && new Date(t.vence).getTime() - Date.now() > 5 * 60_000) return { token: t.token as string, sign: t.sign as string };
   const resp = await postXml(URLS[entorno].wsaa, sobreLoginCms(armarLoginCms(cred.certificado, cred.clave_privada)), '');
   const r = leerLoginCms(resp);
   if ('error' in r) return falla(mensajeWsaa(r.error!));
-  await admin.from('arca_tokens').upsert({ entorno, token: r.token, sign: r.sign, vence: r.vence.toISOString() });
+  await admin.from('arca_tokens').upsert({ emisor_id: emisorId, entorno, token: r.token, sign: r.sign, vence: r.vence.toISOString() });
   return { token: r.token!, sign: r.sign! };
 }
 
@@ -170,10 +171,15 @@ export async function manejar(req: Request) {
     const admin = createClient(url, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!);
 
     const cuerpo: any = await req.json().catch(() => ({}));
-    const { data: neg } = await admin.from('negocio').select('arca_cuit, arca_razon_social, arca_entorno, arca_pto_venta').eq('id', 1).single();
-    const entorno: Entorno = neg?.arca_entorno === 'produccion' ? 'produccion' : 'homologacion';
-    const cuit = soloDigitos(neg?.arca_cuit);
-    const { data: cred } = await admin.from('arca_credenciales').select('*').eq('entorno', entorno).maybeSingle();
+    // Cada pedido es de un emisor (un CUIT con su certificado, su punto de venta y su entorno)
+    const emisorId = Number(cuerpo.emisor_id);
+    if (!Number.isInteger(emisorId) || emisorId <= 0) falla('Elegí un emisor.');
+    const { data: emisor } = await admin.from('arca_emisores').select('*').eq('id', emisorId).maybeSingle();
+    if (!emisor) falla('Ese emisor no existe.');
+    const entorno: Entorno = emisor.entorno === 'produccion' ? 'produccion' : 'homologacion';
+    const cuit = soloDigitos(emisor.cuit);
+    const quitarTicket = () => admin.from('arca_tokens').delete().eq('emisor_id', emisorId).eq('entorno', entorno);
+    const { data: cred } = await admin.from('arca_credenciales').select('*').eq('emisor_id', emisorId).eq('entorno', entorno).maybeSingle();
 
     if (cuerpo.accion === 'estado') {
       let vence: string | null = null;
@@ -185,9 +191,9 @@ export async function manejar(req: Request) {
       if (!cuitValido(cuit)) falla('Primero cargá y guardá un CUIT válido.');
       if (cred?.certificado && !cuerpo.forzar) falla('Ya hay un certificado cargado en este entorno. Si generás un pedido nuevo, el actual deja de servir.');
       const alias = `gscom-${entorno === 'produccion' ? 'prod' : 'homo'}`;
-      const { clavePem, csrPem } = await generarClaveYCsr(cuit, neg?.arca_razon_social || '', alias);
-      await admin.from('arca_tokens').delete().eq('entorno', entorno);
-      const { error } = await admin.from('arca_credenciales').upsert({ entorno, clave_privada: clavePem, csr: csrPem, certificado: null, actualizado: new Date().toISOString() });
+      const { clavePem, csrPem } = await generarClaveYCsr(cuit, emisor.razon_social || emisor.nombre || '', alias);
+      await quitarTicket();
+      const { error } = await admin.from('arca_credenciales').upsert({ emisor_id: emisorId, entorno, clave_privada: clavePem, csr: csrPem, certificado: null, actualizado: new Date().toISOString() });
       if (error) throw error;
       return json({ csr: csrPem, alias });
     }
@@ -196,9 +202,9 @@ export async function manejar(req: Request) {
       if (!cred) falla('Primero generá el pedido de certificado.');
       const pem = String(cuerpo.certificado || '').trim();
       const info = revisarCertificado(pem, cred.clave_privada);
-      const { error } = await admin.from('arca_credenciales').update({ certificado: pem + '\n', actualizado: new Date().toISOString() }).eq('entorno', entorno);
+      const { error } = await admin.from('arca_credenciales').update({ certificado: pem + '\n', actualizado: new Date().toISOString() }).eq('emisor_id', emisorId).eq('entorno', entorno);
       if (error) throw error;
-      await admin.from('arca_tokens').delete().eq('entorno', entorno);
+      await quitarTicket();
       return json({ ok: true, vence: info.vence.toISOString() });
     }
 
@@ -208,7 +214,7 @@ export async function manejar(req: Request) {
       const dummy = await llamarWsfe(entorno, 'FEDummy', '');
       const servidores = ['AppServer', 'DbServer', 'AuthServer'].map(t => etiqueta(dummy, t));
       if (servidores.some(s => s !== 'OK')) falla('Los servidores de ARCA no están respondiendo bien en este momento. Probá más tarde.');
-      const tk = await ticketDe(admin, entorno, cred);
+      const tk = await ticketDe(admin, emisorId, entorno, cred);
       const xml = await llamarWsfe(entorno, 'FEParamGetPtosVenta', authXml({ ...tk, cuit }));
       const errores = erroresWsfe(xml);
       const puntos = leerPuntosVenta(xml);

@@ -381,6 +381,10 @@ export const store = {
     }
     return data;
   },
+  async arcaEmisores() { return q(sb.from('arca_emisores').select('*').order('id')); },
+  async guardarArcaEmisor({ id, ...datos }) {
+    return id ? q(sb.from('arca_emisores').update(datos).eq('id', id).select().single()) : q(sb.from('arca_emisores').insert(datos).select().single());
+  },
   async usoIA() { return q(sb.from('uso_ia').select('*').order('fecha', { ascending: false }).limit(500)); },
   // Factura desde el celular: la PC crea el pedido (token del QR), el celular sube las fotos y lo marca "subido"
   async crearPedidoCelular() { return (await q(sb.from('factura_celular').insert({}).select().single())).token; },
