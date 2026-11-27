@@ -119,10 +119,13 @@ export function leerLoginCms(respuesta: string) {
   if (!token || !sign) return { error: 'ARCA no devolvió el ticket de acceso.' };
   return { token, sign, vence: vence ? new Date(vence) : new Date(Date.now() + 11 * 3600_000) };
 }
-function mensajeWsaa(msg: string) {
+export function mensajeWsaa(msg: string, entorno: Entorno = 'produccion') {
   if (/alreadyAuthenticated/i.test(msg)) return 'ARCA indica que ya hay un acceso vigente para este certificado y no deja pedir otro hasta que venza (hasta 12 horas). Esperá un rato y probá de nuevo.';
   if (/cert\.untrusted|certificado.*no.*confi|untrusted|blacklist|bloqueado/i.test(msg)) return 'ARCA no reconoce el certificado. Revisá que lo hayas generado en el entorno correcto (el de pruebas o el real) y que sea el que devolvió ARCA.';
-  if (/notAuthorized|no autorizado|computador fiscal/i.test(msg)) return 'El certificado todavía no está autorizado para facturar. En ARCA, Administrador de Relaciones de Clave Fiscal → Nueva relación: elegí el servicio "Facturación Electrónica" (WSFE) y, como representante, el alias del certificado.';
+  if (/notAuthorized|no autorizado|computador fiscal/i.test(msg)) return entorno === 'homologacion'
+    // en el entorno de pruebas la autorización se da en el mismo servicio donde se creó el certificado (WSASS), no en el Administrador de Relaciones
+    ? 'El certificado de pruebas todavía no está autorizado para facturar. En ARCA, entrá al servicio "WSASS - Autogestión Certificados Homologación" → Crear autorización a servicio: elegí el alias del certificado (gscom-homo), tu CUIT y el servicio "wsfe - Facturación Electrónica".'
+    : 'El certificado todavía no está autorizado para facturar. En ARCA, Administrador de Relaciones de Clave Fiscal → Nueva relación: elegí el servicio "Facturación Electrónica" (WSFE) y, como representante (Computador Fiscal), el alias del certificado (gscom-prod).';
   if (/expired|vencid/i.test(msg)) return 'El certificado está vencido.';
   return `ARCA rechazó el acceso: ${msg}`;
 }
@@ -157,7 +160,7 @@ async function ticketDe(admin: any, emisorId: number, entorno: Entorno, cred: { 
   if (t && new Date(t.vence).getTime() - Date.now() > 5 * 60_000) return { token: t.token as string, sign: t.sign as string };
   const resp = await postXml(URLS[entorno].wsaa, sobreLoginCms(armarLoginCms(cred.certificado, cred.clave_privada)), '');
   const r = leerLoginCms(resp);
-  if ('error' in r) return falla(mensajeWsaa(r.error!));
+  if ('error' in r) return falla(mensajeWsaa(r.error!, entorno));
   await admin.from('arca_tokens').upsert({ emisor_id: emisorId, entorno, token: r.token, sign: r.sign, vence: r.vence.toISOString() });
   return { token: r.token!, sign: r.sign! };
 }
