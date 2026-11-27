@@ -486,6 +486,19 @@ export const store = {
   // Fichero (cuentas corrientes)
   async ccSaldos() { return q(sb.from('cc_saldos').select('*').order('saldo', { ascending: false })); },
   async ccMovimientos(clienteId) { return q(sb.from('cc_movimientos').select('*, venta:ventas(notas), encargo:encargos(estado)').eq('cliente_id', clienteId).order('fecha', { ascending: false }).order('id', { ascending: false })); },
+  // Lo mismo para varios clientes juntos (el Fichero calcula desde cuándo debe cada uno)
+  async ccMovimientosVarios(ids) {
+    let r = [];
+    for (let i = 0; i < ids.length; i += 100)
+      r = r.concat(await todas(() => sb.from('cc_movimientos').select('*, venta:ventas(notas), encargo:encargos(estado)').in('cliente_id', ids.slice(i, i + 100)).order('id')));
+    return r;
+  },
+  async ccImputacionesVarios(ids) {
+    let r = [];
+    for (let i = 0; i < ids.length; i += 100)
+      r = r.concat(await todas(() => sb.from('cc_imputaciones').select('*, pago:cc_movimientos!inner(cliente_id)').in('pago.cliente_id', ids.slice(i, i + 100)).order('id')));
+    return r;
+  },
   async ccMovimiento(id) { return q(sb.from('cc_movimientos').select('*').eq('id', id).maybeSingle()); },
   async cobrarCuenta(clienteId, { monto, forma_pago, nota = '', imputaciones = [], recargo = 0, plan = '', clave = null }) {
     const r = await sb.rpc('cobrar_cuenta_plan', { p_cliente_id: clienteId, p_monto: +monto, p_forma_pago: forma_pago, p_nota: nota, p_imputaciones: imputaciones, p_recargo: +recargo || 0, p_plan: plan, p_clave: clave });

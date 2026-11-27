@@ -2874,6 +2874,19 @@ ROUTES.fichero = async ({ id }) => {
   if (id) return cuentaCliente(+id);
   const saldos = await store.ccSaldos();
   const deudores = saldos.filter(s => s.saldo > 0.009);
+  // "Debe desde": la fecha de lo más viejo que todavía está impago (la base solo conoce el primer cargo de la cuenta, aunque ya esté pago)
+  try {
+    const ids = deudores.map(d => d.cliente_id);
+    if (ids.length) {
+      const [movs, imps] = await Promise.all([store.ccMovimientosVarios(ids), store.ccImputacionesVarios(ids).catch(() => [])]);
+      const impsPorPago = new Map(movs.map(m => [m.id, m.cliente_id]));
+      deudores.forEach(d => {
+        const { grupos } = deudaPorConcepto(movs.filter(m => m.cliente_id === d.cliente_id), imps.filter(x => impsPorPago.get(x.pago_id) === d.cliente_id));
+        const f = grupos.filter(g => g.pendiente > 0.009).map(g => g.fecha).sort()[0];
+        if (f) d.deuda_desde = f;
+      });
+    }
+  } catch (e) { console.error(e); }   // si falla, queda la fecha de la base
   const total = deudores.reduce((s, d) => s + +d.saldo, 0);
   const aFavor = saldos.filter(s => s.saldo < -0.009);
   const alDia = saldos.filter(s => Math.abs(s.saldo) <= 0.009).sort((a, b) => String(a.nombre).localeCompare(String(b.nombre)));

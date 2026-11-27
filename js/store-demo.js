@@ -523,6 +523,15 @@ export const store = {
     return clone(Object.values(por).sort((a, b) => b.saldo - a.saldo));
   },
   async ccMovimientos(clienteId) { return clone(db.cc_movimientos.filter(m => m.cliente_id === +clienteId).reverse().map(m => ({ ...m, venta: m.venta_id ? { notas: byId('ventas', m.venta_id)?.notas || '' } : null, encargo: m.encargo_id ? { estado: byId('encargos', m.encargo_id)?.estado } : null }))); },
+  async ccMovimientosVarios(ids) {
+    const set = new Set(ids.map(Number));
+    return clone(db.cc_movimientos.filter(m => set.has(m.cliente_id)).map(m => ({ ...m, venta: m.venta_id ? { notas: byId('ventas', m.venta_id)?.notas || '' } : null, encargo: m.encargo_id ? { estado: byId('encargos', m.encargo_id)?.estado } : null })));
+  },
+  async ccImputacionesVarios(ids) {
+    const set = new Set(ids.map(Number));
+    const pagos = new Set(db.cc_movimientos.filter(m => set.has(m.cliente_id)).map(m => m.id));
+    return clone((db.cc_imputaciones || []).filter(x => pagos.has(x.pago_id)));
+  },
   async ccMovimiento(id) { return clone(byId('cc_movimientos', id) || null); },
   async cobrarCuenta(clienteId, { monto, forma_pago, nota = '', imputaciones = [], recargo = 0, plan = '', clave = null }) {
     const ya = clave && db.cc_movimientos.find(x => x.clave === clave);
