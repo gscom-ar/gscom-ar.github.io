@@ -2639,10 +2639,10 @@ function emitirArcaModal(items, clientes, emisores, emisoresTodos, onDone) {
   const m = modal(`Emitir factura en ARCA${c ? ` — ${c.nombre}` : ''}`, `
     <div id="ae-aviso" style="margin-bottom:.8rem"></div>
     <div class="field"><label>La factura sale a nombre de</label><select class="input" id="ae-emisor">${emisores.map(e => `<option value="${e.id}" ${e.id === emisor0.id ? 'selected' : ''}>${esc(emisorTexto(e))}</option>`).join('')}</select></div>
-    <div class="small muted" style="margin-bottom:.3rem">Detalle de la factura: podés cambiar el texto de cada línea (los importes no cambian).</div>
-    <table class="tbl small" style="margin-bottom:.8rem"><tbody>${items.map(x => `<tr><td style="border-bottom:0;padding-bottom:.1rem"><label style="display:flex;gap:.4rem;align-items:center"><input type="checkbox" data-sel="${x.clave}" checked> <span class="muted">${etiquetaComp(x)} #${x.numero} · ${fdate(x.fechaRef)}</span></label></td><td class="num" style="border-bottom:0;padding-bottom:.1rem">${money(x.monto)}</td></tr>
+    <div class="small muted" style="margin-bottom:.3rem">Detalle de la factura: podés cambiar la descripción, la cantidad y el precio de cada línea, quitar o agregar líneas, y cambiar el total. Se factura lo que quede acá, aunque no coincida con lo cobrado.</div>
+    <table class="tbl small" style="margin-bottom:.8rem"><tbody>${items.map(x => `<tr><td style="border-bottom:0;padding-bottom:.1rem"><label style="display:flex;gap:.4rem;align-items:center"><input type="checkbox" data-sel="${x.clave}" checked> <span class="muted">${etiquetaComp(x)} #${x.numero} · ${fdate(x.fechaRef)}</span></label></td><td class="num" style="border-bottom:0;padding-bottom:.1rem" data-monto="${x.clave}">${money(x.monto)}</td></tr>
       <tr><td colspan="2" id="ae-det-${x.clave}" style="padding-top:.1rem"><span class="muted">Cargando el detalle…</span></td></tr>`).join('')}
-      <tr><td><b>Total (Factura C)</b></td><td class="num"><b id="ae-total"></b></td></tr></tbody></table>
+      <tr><td><b>Total (Factura C)</b> <span class="muted" id="ae-total-cobrado"></span></td><td class="num"><input class="input" id="ae-total-in" inputmode="decimal" title="Podés cambiar el total: la diferencia se agrega como una línea de ajuste" style="width:8.5rem;text-align:right;font-weight:700;padding:.3rem .5rem"></td></tr></tbody></table>
     <div class="row"><div class="field"><label>Cliente</label><select class="input" id="ae-doc"><option value="99" ${doc0 === 99 ? 'selected' : ''}>Consumidor final (sin identificar)</option><option value="96" ${doc0 === 96 ? 'selected' : ''}>DNI</option><option value="80" ${doc0 === 80 ? 'selected' : ''}>CUIT</option></select></div>
       <div class="field"><label>N° de documento</label><div style="display:flex;gap:.4rem"><input class="input" id="ae-nro" inputmode="numeric" value="${doc0 === 99 ? '' : esc(dig)}" style="flex:1">
         <button class="btn" id="ae-buscar" type="button" title="Trae del padrón de ARCA la razón social, la condición frente al IVA y el domicilio de ese CUIT">Buscar en ARCA</button></div></div></div>
@@ -2655,24 +2655,73 @@ function emitirArcaModal(items, clientes, emisores, emisoresTodos, onDone) {
     `<button class="btn" data-close>Cancelar</button><button class="btn primary" id="ok">Emitir factura</button>`);
   const elegidos = () => items.filter(x => $(`[data-sel="${x.clave}"]`, m.el).checked);
   const emisorElegido = () => emisores.find(e => e.id === +$('#ae-emisor', m.el).value);
-  // Detalle de cada comprobante (sus productos / trabajos): se muestra con el texto editable y es lo que se imprime
-  const lineasDe = {};
+  // Detalle de cada comprobante (sus productos / trabajos): es lo que se factura e imprime. Se puede cambiar el texto,
+  // la cantidad y el precio de cada línea, quitar o agregar líneas y cambiar el total (se agrega una línea de ajuste).
+  // El total de la factura es la suma de las líneas, aunque no coincida con el de la venta o el service.
+  const lineasDe = {};   // clave → [{desc, cant, precio}] (sin cargar: se factura el importe de siempre)
+  const r2 = n => Math.round(n * 100) / 100;
+  const subDe = l => r2((+l.cant || 0) * (+l.precio || 0));
+  const totalDe = x => lineasDe[x.clave] ? r2(lineasDe[x.clave].reduce((s, l) => s + subDe(l), 0)) : x.monto;
+  const pintarDet = x => {
+    const celda = $(`#ae-det-${x.clave}`, m.el), ls = lineasDe[x.clave];
+    if (!ls) return;
+    celda.innerHTML = ls.map((l, i) => `<div style="display:flex;gap:.35rem;align-items:center;margin:.15rem 0">
+        <input class="input" data-det="${x.clave}" data-i="${i}" data-campo="desc" value="${esc(l.desc)}" maxlength="200" placeholder="Descripción" style="flex:1;min-width:0;padding:.3rem .5rem;font-size:.85rem">
+        <input class="input" data-det="${x.clave}" data-i="${i}" data-campo="cant" value="${+l.cant}" inputmode="decimal" title="Cantidad" style="width:3.6rem;padding:.3rem .4rem;font-size:.85rem;text-align:right">
+        <span class="muted">×</span>
+        <input class="input" data-det="${x.clave}" data-i="${i}" data-campo="precio" value="${r2(+l.precio)}" inputmode="decimal" title="Precio unitario" style="width:6.5rem;padding:.3rem .4rem;font-size:.85rem;text-align:right">
+        <span class="num nowrap" data-sub="${x.clave}-${i}" style="min-width:5.8rem">${money(subDe(l))}</span>
+        <button class="btn sm" type="button" data-quitar="${x.clave}" data-i="${i}" title="Quitar esta línea" style="padding:.2rem .45rem">✕</button></div>`).join('')
+      + `<button class="btn sm" type="button" data-agregar="${x.clave}" style="margin-top:.2rem">+ Línea</button>`;
+    $(`[data-monto="${x.clave}"]`, m.el).textContent = money(totalDe(x));
+  };
   items.forEach(async x => {
     const celda = $(`#ae-det-${x.clave}`, m.el);
     try {
       const d = x.origen === 'venta' ? await store.venta(x.id) : x.origen === 'service' ? await store.orden(x.id) : null;
       const mv = x.origen === 'cobro' ? await store.ccMovimiento(x.id).catch(() => null) : null;
       const lineas = lineasFactura(x.origen === 'cobro' ? { origen: 'cobro', monto: x.monto, plan: mv?.plan } : x.origen === 'service' ? { origen: 'service', monto: x.monto, recargo_entrega: d?.recargo_entrega } : { origen: 'venta', monto: x.monto }, d);
-      lineasDe[x.clave] = lineas;
-      celda.innerHTML = lineas.map((l, i) => `<div style="display:flex;gap:.5rem;align-items:center;margin:.15rem 0">
-        <input class="input" data-det="${x.clave}" data-i="${i}" value="${esc(l.desc)}" maxlength="200" style="flex:1;padding:.3rem .5rem;font-size:.85rem">
-        <span class="muted nowrap">${+l.cant !== 1 ? `${+l.cant} × ${money(l.precio)}` : ''}</span><span class="num nowrap" style="min-width:5.5rem">${money(l.sub)}</span></div>`).join('');
-    } catch { celda.innerHTML = '<span class="muted">No se pudo cargar el detalle: se imprime el de siempre.</span>'; }
+      lineasDe[x.clave] = lineas.map(l => ({ desc: l.desc, cant: +l.cant || 1, precio: +l.cant ? r2(l.sub / +l.cant) : l.sub }));
+      pintarDet(x); repintar();
+    } catch { celda.innerHTML = '<span class="muted">No se pudo cargar el detalle: se factura el importe de siempre, con el detalle de siempre.</span>'; }
   });
-  const detalleDe = x => lineasDe[x.clave]?.map((l, i) => ({ ...l, desc: $(`[data-det="${x.clave}"][data-i="${i}"]`, m.el)?.value.trim() || l.desc }));
+  const numero = v => { const t = String(v).trim(); const n = Number(t.includes(',') ? t.replace(/\./g, '').replace(',', '.') : t); return Number.isFinite(n) ? n : NaN; };
+  m.el.addEventListener('input', ev => {
+    const t = ev.target.closest('[data-det]'); if (!t) return;
+    const x = items.find(y => y.clave === t.dataset.det), l = lineasDe[x.clave][+t.dataset.i];
+    if (t.dataset.campo === 'desc') l.desc = t.value;
+    else { const n = numero(t.value); l[t.dataset.campo] = Number.isFinite(n) ? n : 0; }
+    $(`[data-sub="${x.clave}-${t.dataset.i}"]`, m.el).textContent = money(subDe(l));
+    $(`[data-monto="${x.clave}"]`, m.el).textContent = money(totalDe(x));
+    repintar();
+  });
+  m.el.addEventListener('click', ev => {
+    const q = ev.target.closest('[data-quitar]'), a = ev.target.closest('[data-agregar]');
+    if (!q && !a) return;
+    const x = items.find(y => y.clave === (q ? q.dataset.quitar : a.dataset.agregar));
+    if (q) lineasDe[x.clave].splice(+q.dataset.i, 1); else lineasDe[x.clave].push({ desc: '', cant: 1, precio: 0 });
+    pintarDet(x); repintar();
+    if (a) $$(`[data-det="${x.clave}"][data-campo="desc"]`, m.el).pop()?.focus();
+  });
+  // Total a mano: la diferencia con la suma de las líneas va en una línea de ajuste (editable) del primer comprobante elegido
+  const ajustarTotal = () => {
+    const nuevo = r2(numero($('#ae-total-in', m.el).value));
+    const sel = elegidos().filter(x => lineasDe[x.clave]);
+    if (!sel.length || !Number.isFinite(nuevo)) return repintar();
+    const dif = r2(nuevo - sel.reduce((s, x) => s + totalDe(x), 0));
+    if (Math.abs(dif) < 0.01) return repintar();
+    const ls = lineasDe[sel[0].clave];
+    const aj = ls.find(l => l.ajuste);
+    if (aj) aj.precio = r2(aj.precio + dif); else ls.push({ desc: dif < 0 ? 'Bonificación' : 'Ajuste', cant: 1, precio: dif, ajuste: true });
+    if (aj && Math.abs(aj.precio) < 0.01) ls.splice(ls.indexOf(aj), 1);
+    pintarDet(sel[0]); repintar();
+  };
+  const detalleDe = x => lineasDe[x.clave]?.map(l => ({ desc: String(l.desc).trim(), cant: +l.cant, precio: r2(+l.precio), sub: subDe(l) }));
+  const totalFactura = () => r2(elegidos().reduce((s, x) => s + totalDe(x), 0));
   const repintar = () => {
-    const tot = elegidos().reduce((s, x) => s + x.monto, 0);
-    $('#ae-total', m.el).textContent = money(tot);
+    const tot = totalFactura(), cobrado = r2(elegidos().reduce((s, x) => s + x.monto, 0));
+    if (document.activeElement !== $('#ae-total-in', m.el)) $('#ae-total-in', m.el).value = tot.toFixed(2).replace('.', ',');
+    $('#ae-total-cobrado', m.el).textContent = Math.abs(tot - cobrado) > 0.009 ? `(lo cobrado: ${money(cobrado)})` : '';
     $('#ok', m.el).textContent = `Emitir factura por ${money(tot)}`;
     const e = emisorElegido();
     $('#ae-aviso', m.el).innerHTML = e.entorno === 'produccion'
@@ -2715,6 +2764,8 @@ function emitirArcaModal(items, clientes, emisores, emisoresTodos, onDone) {
   $('#ae-emisor', m.el).onchange = repintar; $('#ae-doc', m.el).onchange = () => { repintar(); buscarPadron(); };
   $('#ae-buscar', m.el).onclick = () => buscarPadron(true);
   $('#ae-nro', m.el).onchange = () => buscarPadron();
+  $('#ae-total-in', m.el).onchange = ajustarTotal;
+  $('#ae-total-in', m.el).onkeydown = ev => { if (ev.key === 'Enter') { ev.preventDefault(); ev.target.blur(); } };
   repintar();
   buscarPadron();
   $('#ok', m.el).onclick = () => run(async () => {
@@ -2722,7 +2773,14 @@ function emitirArcaModal(items, clientes, emisores, emisoresTodos, onDone) {
     const e = emisorElegido(), docTipo = +$('#ae-doc', m.el).value, nro = soloDigitos($('#ae-nro', m.el).value);
     if (docTipo === 80 && !cuitOk(nro)) return toast('El CUIT del cliente no es válido', true);
     if (docTipo === 96 && !/^\d{6,9}$/.test(nro)) return toast('El DNI del cliente no es válido', true);
-    const tot = sel.reduce((s, x) => s + x.monto, 0);
+    for (const x of sel) {
+      const ls = lineasDe[x.clave]; if (!ls) continue;
+      if (!ls.length) return toast(`${etiquetaComp(x)} #${x.numero} no tiene ninguna línea: agregá una o destildalo`, true);
+      if (ls.some(l => !String(l.desc).trim())) return toast(`Hay una línea sin descripción en ${etiquetaComp(x)} #${x.numero}: completala o quitala`, true);
+      if (ls.some(l => !(+l.cant > 0))) return toast(`Hay una línea con cantidad 0 en ${etiquetaComp(x)} #${x.numero}`, true);
+      if (!(totalDe(x) > 0)) return toast(`El total de ${etiquetaComp(x)} #${x.numero} tiene que ser mayor que cero`, true);
+    }
+    const tot = totalFactura();
     if (!confirm(`Se va a emitir una Factura C por ${money(tot)} a nombre de ${e.nombre}${e.entorno === 'produccion' ? '' : ' (PRUEBAS: sin validez fiscal)'}.\n\n¿Confirmás?`)) return;
     const datos = { emisor_id: e.id, items: sel.map(x => ({ origen: x.origen, id: x.id, ...(x.origen === 'cobro' ? { monto: x.monto } : {}), ...(detalleDe(x) ? { detalle: detalleDe(x) } : {}) })),
       receptor: { doc_tipo: docTipo, doc_nro: nro, nombre: $('#ae-nombre', m.el).value.trim(), cond_iva: +$('#ae-cond', m.el).value, domicilio: $('#ae-dom', m.el).value.trim() },

@@ -258,14 +258,18 @@ export function leerConsulta(xml: string) {
     : { existe: false, resultado: null, cae: null, vto: null, total: 0, errores: msgs(xml, 'Errors', 'Err') };
 }
 
-// Detalle impreso de un comprobante (lo que se ve y edita al emitir). Se guarda solo si es coherente:
-// hasta 60 líneas, cada texto de 1 a 200 letras y la suma de las líneas igual al importe que se factura.
-export function detalleValido(d: unknown, monto: number) {
+// Detalle de un comprobante tal como se dejó al emitir (se puede cambiar texto, cantidad y precio, quitar o agregar
+// líneas). Es lo que se factura: el importe de ese comprobante en la factura es la suma de sus líneas, aunque no
+// coincida con lo cobrado (a veces se factura de menos, de más o redondeado). null = el detalle no es válido.
+export function detalleLibre(d: unknown) {
   if (!Array.isArray(d) || !d.length || d.length > 60) return null;
-  const lineas = d.map((l: any) => ({ desc: String(l?.desc ?? '').trim().slice(0, 200), cant: Number(l?.cant), precio: Number(l?.precio), sub: Number(l?.sub) }));
-  if (lineas.some(l => !l.desc || !Number.isFinite(l.cant) || !Number.isFinite(l.precio) || !Number.isFinite(l.sub))) return null;
-  const suma = lineas.reduce((s, l) => s + l.sub, 0);
-  return Math.abs(suma - monto) < 0.011 ? lineas : null;
+  const lineas = d.map((l: any) => {
+    const cant = Math.round(Number(l?.cant) * 1000) / 1000, precio = Math.round(Number(l?.precio) * 100) / 100;
+    return { desc: String(l?.desc ?? '').trim().slice(0, 200), cant, precio, sub: Math.round(cant * precio * 100) / 100 };
+  });
+  if (lineas.some(l => !l.desc || !Number.isFinite(l.cant) || !(l.cant > 0) || !Number.isFinite(l.precio) || Math.abs(l.precio) > 1e10)) return null;
+  const total = Math.round(lineas.reduce((s, l) => s + l.sub, 0) * 100) / 100;
+  return total > 0 ? { lineas, total } : null;
 }
 
 const TABLAS = { venta: 'ventas', service: 'ordenes_servicio', cobro: 'cc_movimientos' } as const;
@@ -337,17 +341,20 @@ export async function emitirFactura(admin: any, emisor: any, cred: any, cuerpo: 
     const { data: r } = await admin.from(TABLAS[origen]).select(campos).eq('id', id).maybeSingle();
     if (!r) falla(`No se encontró ${origen === 'venta' ? 'la venta' : origen === 'service' ? 'el service' : 'el cobro'} #${id}.`);
     if (r.facturacion !== 'pendiente') falla(`${origen === 'venta' ? 'La venta' : origen === 'service' ? 'El service' : 'El cobro'} #${id} no está pendiente de facturar.`);
+    const det = p.detalle != null ? detalleLibre(p.detalle) : null;
+    if (p.detalle != null && !det) falla(`El detalle de ${origen === 'venta' ? 'la venta' : origen === 'service' ? 'el service' : 'el cobro'} #${id} no es válido: cada línea necesita descripción y cantidad, y el total tiene que ser mayor que cero.`);
     let monto = 0;
     if (origen === 'venta') { if (r.anulada) falla(`La venta #${id} está anulada.`); monto = +r.total; }
     else if (origen === 'service') { if (r.estado !== 'entregado') falla(`El service #${id} todavía no se entregó.`); monto = +r.total_cobrado; }
     else {
       if (r.tipo !== 'pago' || r.anulado || !(+r.recargo > 0)) falla(`El cobro #${id} no tiene un recargo para facturar.`);
       monto = Math.round(Number(p.monto) * 100) / 100;
-      if (!(monto > 0) || monto > +r.recargo + 0.009) falla(`El monto a facturar del cobro #${id} no es válido.`);
+      if (!det && (!(monto > 0) || monto > +r.recargo + 0.009)) falla(`El monto a facturar del cobro #${id} no es válido.`);
     }
+    if (det) monto = det.total;   // se factura lo que dice el detalle
     monto = Math.round(monto * 100) / 100;
     if (!(monto > 0)) falla(`${origen === 'venta' ? 'La venta' : 'El service'} #${id} no tiene un importe para facturar.`);
-    items.push({ origen, id, monto, cliente_id: r.cliente_id ?? null, detalle: detalleValido(p.detalle, monto) });
+    items.push({ origen, id, monto, cliente_id: r.cliente_id ?? null, detalle: det ? det.lineas : null });
   }
   if (new Set(items.map(i => i.cliente_id ?? 0)).size > 1) falla('Solo se pueden juntar en una factura comprobantes del mismo cliente.');
   // ya facturado con ARCA (por si la pantalla estaba desactualizada). Solo cuentan las del mismo entorno: las de prueba no
