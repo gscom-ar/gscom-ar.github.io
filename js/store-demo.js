@@ -735,6 +735,9 @@ export const store = {
     }
     save();
   },
+  async comprobantesArca() { return []; },
+  async comprobanteArca() { throw new Error('La facturación con ARCA no está disponible en el modo demostración'); },
+  async emitirArca() { throw new Error('La facturación con ARCA no está disponible en el modo demostración'); },
   async arcaEmisores() { return []; },
   async guardarArcaEmisor() { throw new Error('La facturación con ARCA no está disponible en el modo demostración'); },
   async arca() { throw new Error('La facturación con ARCA no está disponible en el modo demostración'); },

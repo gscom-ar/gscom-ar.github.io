@@ -381,6 +381,18 @@ export const store = {
     }
     return data;
   },
+  // Emitir una Factura C (ventas, services o recargos de cobros): devuelve el comprobante con su CAE. 'clave' evita emitir dos veces el mismo intento.
+  async emitirArca(p) { return (await this.arca('emitir', p)).comprobante; },
+  // Facturas ya emitidas con ARCA y lo que cubre cada una
+  async comprobantesArca() {
+    const filas = await todas(() => sb.from('comprobante_items').select('origen, origen_id, comprobantes_arca!inner(id, emisor_id, entorno, tipo_cbte, pto_venta, numero, estado, fecha_cbte, imp_total, cae, cae_vto)')
+      .eq('comprobantes_arca.estado', 'emitido').eq('comprobantes_arca.tipo_cbte', 11).order('origen_id'));
+    return filas.map(f => ({ origen: f.origen, origen_id: f.origen_id, comprobante: f.comprobantes_arca }));
+  },
+  async comprobanteArca(id) {
+    const [c, items] = await Promise.all([q(sb.from('comprobantes_arca').select('*').eq('id', id).single()), q(sb.from('comprobante_items').select('*').eq('comprobante_id', id).order('origen').order('origen_id'))]);
+    return { ...c, items };
+  },
   async arcaEmisores() { return q(sb.from('arca_emisores').select('*').order('id')); },
   async guardarArcaEmisor({ id, ...datos }) {
     return id ? q(sb.from('arca_emisores').update(datos).eq('id', id).select().single()) : q(sb.from('arca_emisores').insert(datos).select().single());

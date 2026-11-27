@@ -10,6 +10,7 @@
 //                                     "pedido de certificado" (CSR) que se sube a ARCA
 //   guardar_certificado { certificado } → guarda el certificado que devolvió ARCA (verifica que corresponda a la clave)
 //   probar                          → entra a ARCA con el certificado y lista los puntos de venta habilitados
+//   emitir { items, receptor, clave } → emite una Factura C por lo indicado (ventas, services, recargos de cobros) y devuelve su CAE
 // Todas llevan { emisor_id }: el CUIT, el punto de venta y el entorno (homologación / producción) salen de la tabla
 // arca_emisores, no del pedido. Cada emisor tiene su propia clave, certificado y ticket de acceso.
 // En Supabase: publicarla con "Verify JWT" ACTIVADO (es lo normal).
@@ -161,6 +162,181 @@ async function ticketDe(admin: any, emisorId: number, entorno: Entorno, cred: { 
   return { token: r.token!, sign: r.sign! };
 }
 
+// ---------- Emisión de comprobantes (Factura C) ----------
+export const FACTURA_C = 11;
+export const hoyArg = () => new Date(Date.now() - 3 * 3600_000).toISOString().slice(0, 10);
+const aFchArca = (iso: string) => iso.replace(/-/g, '');
+const imp = (n: number) => (Math.round(n * 100) / 100).toFixed(2);
+export const numeroCompleto = (pto: number, nro: number) => `${String(pto).padStart(4, '0')}-${String(nro).padStart(8, '0')}`;
+const COND_IVA_RECEPTOR = [1, 4, 5, 6, 7, 15];   // RI, Exento, Consumidor final, Monotributo, No categorizado, No alcanzado
+const EN_CURSO_MS = 45_000;                        // pasado este tiempo, un comprobante "pendiente" se averigua con ARCA
+
+// Pedido de CAE para una factura C: el orden de los campos es el que exige el esquema de ARCA (WSDL de FECAESolicitar)
+export function armarSolicitud(p: { auth: string; pto: number; tipo: number; numero: number; fecha: string; concepto: number; docTipo: number; docNro: string;
+  condIva: number; total: number; asoc?: { tipo: number; pto: number; nro: number; cuit: string; fecha: string } }) {
+  const serv = p.concepto !== 1 ? `<FchServDesde>${aFchArca(p.fecha)}</FchServDesde><FchServHasta>${aFchArca(p.fecha)}</FchServHasta><FchVtoPago>${aFchArca(p.fecha)}</FchVtoPago>` : '';
+  const asoc = p.asoc ? `<CbtesAsoc><CbteAsoc><Tipo>${p.asoc.tipo}</Tipo><PtoVta>${p.asoc.pto}</PtoVta><Nro>${p.asoc.nro}</Nro><Cuit>${p.asoc.cuit}</Cuit><CbteFch>${aFchArca(p.asoc.fecha)}</CbteFch></CbteAsoc></CbtesAsoc>` : '';
+  return `${p.auth}<FeCAEReq><FeCabReq><CantReg>1</CantReg><PtoVta>${p.pto}</PtoVta><CbteTipo>${p.tipo}</CbteTipo></FeCabReq><FeDetReq><FECAEDetRequest>` +
+    `<Concepto>${p.concepto}</Concepto><DocTipo>${p.docTipo}</DocTipo><DocNro>${p.docNro}</DocNro><CbteDesde>${p.numero}</CbteDesde><CbteHasta>${p.numero}</CbteHasta><CbteFch>${aFchArca(p.fecha)}</CbteFch>` +
+    `<ImpTotal>${imp(p.total)}</ImpTotal><ImpTotConc>0.00</ImpTotConc><ImpNeto>${imp(p.total)}</ImpNeto><ImpOpEx>0.00</ImpOpEx><ImpTrib>0.00</ImpTrib><ImpIVA>0.00</ImpIVA>` +
+    `${serv}<MonId>PES</MonId><MonCotiz>1</MonCotiz><CondicionIVAReceptorId>${p.condIva}</CondicionIVAReceptorId>${asoc}</FECAEDetRequest></FeDetReq></FeCAEReq>`;
+}
+const fchIso = (s: string | null) => s && /^\d{8}$/.test(s) ? `${s.slice(0, 4)}-${s.slice(4, 6)}-${s.slice(6, 8)}` : null;
+const msgs = (xml: string, grupo: string, item: string) => todas(etiqueta(xml, grupo) ?? '', item).map(e => `${etiqueta(e, 'Code')}: ${etiqueta(e, 'Msg')}`);
+export function leerCae(xml: string) {
+  const det = etiqueta(xml, 'FECAEDetResponse') ?? '';
+  return { resultado: etiqueta(det, 'Resultado') ?? etiqueta(etiqueta(xml, 'FeCabResp') ?? '', 'Resultado'), cae: etiqueta(det, 'CAE'), vto: fchIso(etiqueta(det, 'CAEFchVto')),
+    observaciones: msgs(det, 'Observaciones', 'Obs'), errores: msgs(xml, 'Errors', 'Err') };
+}
+export function leerUltimo(xml: string) { const n = etiqueta(xml, 'CbteNro'); return { nro: n == null ? null : +n, errores: msgs(xml, 'Errors', 'Err') }; }
+export function leerConsulta(xml: string) {
+  const g = etiqueta(xml, 'ResultGet');
+  return g ? { existe: !!etiqueta(g, 'CodAutorizacion'), resultado: etiqueta(g, 'Resultado'), cae: etiqueta(g, 'CodAutorizacion'), vto: fchIso(etiqueta(g, 'FchVto')), total: +(etiqueta(g, 'ImpTotal') ?? 0), errores: [] as string[] }
+    : { existe: false, resultado: null, cae: null, vto: null, total: 0, errores: msgs(xml, 'Errors', 'Err') };
+}
+
+const TABLAS = { venta: 'ventas', service: 'ordenes_servicio', cobro: 'cc_movimientos' } as const;
+// Marca lo cubierto por el comprobante como facturado (con su número): así Facturas y todo lo anterior sigue funcionando igual
+async function marcarEmitido(admin: any, compId: number, pto: number, nro: number) {
+  const { data: items } = await admin.from('comprobante_items').select('origen, origen_id').eq('comprobante_id', compId);
+  const f = { facturacion: 'emitida', factura_nro: numeroCompleto(pto, nro), factura_fecha: new Date().toISOString() };
+  for (const it of items ?? []) await admin.from(TABLAS[it.origen as keyof typeof TABLAS]).update(f).eq('id', it.origen_id);
+}
+
+// Un comprobante "pendiente" que quedó sin respuesta (se cortó la conexión): se le pregunta a ARCA si llegó a autorizarlo
+async function resolverPendiente(admin: any, emisor: any, cred: any, row: any) {
+  if (Date.now() - new Date(row.creado).getTime() < EN_CURSO_MS) return row;
+  const entorno: Entorno = row.entorno;
+  const tk = await ticketDe(admin, emisor.id, entorno, cred);
+  const xml = await llamarWsfe(entorno, 'FECompConsultar', `${authXml({ ...tk, cuit: soloDigitos(emisor.cuit) })}<FeCompConsReq><CbteTipo>${row.tipo_cbte}</CbteTipo><CbteNro>${row.numero}</CbteNro><PtoVta>${row.pto_venta}</PtoVta></FeCompConsReq>`);
+  const c = leerConsulta(xml);
+  const ahora = new Date().toISOString();
+  if (c.existe && c.resultado !== 'R' && Math.abs(c.total - +row.imp_total) < 0.005) {
+    const { data } = await admin.from('comprobantes_arca').update({ estado: 'emitido', cae: c.cae, cae_vto: c.vto, error: null, actualizado: ahora }).eq('id', row.id).eq('estado', 'pendiente').select().maybeSingle();
+    await marcarEmitido(admin, row.id, row.pto_venta, row.numero);
+    return data ?? { ...row, estado: 'emitido', cae: c.cae, cae_vto: c.vto };
+  }
+  // ARCA no tiene ese número: no se emitió
+  const { data } = await admin.from('comprobantes_arca').update({ estado: 'error', error: 'ARCA no llegó a autorizarla (se cortó la conexión).', actualizado: ahora }).eq('id', row.id).eq('estado', 'pendiente').select().maybeSingle();
+  return data ?? { ...row, estado: 'error' };
+}
+
+const publico = (r: any) => ({ id: r.id, emisor_id: r.emisor_id, entorno: r.entorno, tipo_cbte: r.tipo_cbte, pto_venta: r.pto_venta, numero: r.numero, numero_completo: r.numero ? numeroCompleto(r.pto_venta, r.numero) : null,
+  estado: r.estado, fecha_cbte: r.fecha_cbte, imp_total: +r.imp_total, cae: r.cae, cae_vto: r.cae_vto, error: r.error });
+
+export async function emitirFactura(admin: any, emisor: any, cred: any, cuerpo: any, usuarioId: string | null) {
+  if (!emisor.activo) falla('Ese emisor está dado de baja.');
+  if (emisor.condicion !== 'Monotributo') falla('Por ahora solo se emite Factura C (emisores Monotributo).');
+  if (!emisor.pto_venta) falla('A este emisor le falta elegir el punto de venta (Ajustes → Facturación electrónica → Probar conexión).');
+  if (!cred?.certificado) falla('A este emisor le falta cargar el certificado (Ajustes → Facturación electrónica).');
+  const entorno: Entorno = emisor.entorno === 'produccion' ? 'produccion' : 'homologacion';
+  const cuit = soloDigitos(emisor.cuit), pto = +emisor.pto_venta;
+  const clave = String(cuerpo.clave || '');
+  if (!/^[0-9a-f-]{36}$/i.test(clave)) falla('Falta la clave del intento (recargá la página y probá de nuevo).');
+
+  // 1) El mismo intento reintentado (doble clic, se cortó la respuesta): no se emite otra vez
+  const { data: previo } = await admin.from('comprobantes_arca').select('*').eq('clave', clave).maybeSingle();
+  if (previo) {
+    let p = previo;
+    if (p.estado === 'pendiente') p = await resolverPendiente(admin, emisor, cred, p);
+    if (p.estado === 'emitido') return publico(p);
+    if (p.estado === 'error') await admin.from('comprobantes_arca').update({ clave: null }).eq('id', p.id);   // no se emitió: se vuelve a intentar desde cero
+    else falla('La factura sigue en proceso de confirmación con ARCA. No la repitas: esperá un minuto y volvé a tocar Emitir, que se verifica sola.');
+  }
+
+  // 1b) Otro comprobante de este emisor todavía en curso: o se resuelve (si quedó colgado, se le pregunta a ARCA) o hay que esperar.
+  //      Va antes de controlar duplicados: un intento anterior que se cortó puede haber quedado autorizado.
+  const { data: enCurso } = await admin.from('comprobantes_arca').select('*').eq('emisor_id', emisor.id).eq('entorno', entorno).eq('pto_venta', pto).eq('tipo_cbte', FACTURA_C).eq('estado', 'pendiente');
+  for (const e of enCurso ?? []) { const x = await resolverPendiente(admin, emisor, cred, e); if (x.estado === 'pendiente') falla('Hay otra factura emitiéndose en este momento. Esperá unos segundos y probá de nuevo.'); }
+
+  // 2) Qué se factura: los montos salen de la base, no de lo que mande la pantalla
+  const pedidos: any[] = Array.isArray(cuerpo.items) ? cuerpo.items : [];
+  if (!pedidos.length || pedidos.length > 100) falla('Elegí qué comprobantes se facturan.');
+  const clavesVistas = new Set<string>(); const items: { origen: keyof typeof TABLAS; id: number; monto: number; cliente_id: number | null }[] = [];
+  for (const p of pedidos) {
+    const origen = String(p?.origen) as keyof typeof TABLAS, id = Number(p?.id);
+    if (!(origen in TABLAS) || !Number.isInteger(id) || id <= 0) falla('Hay un comprobante que no se reconoce.');
+    if (clavesVistas.has(`${origen}${id}`)) falla('Hay un comprobante repetido.');
+    clavesVistas.add(`${origen}${id}`);
+    const campos = origen === 'venta' ? 'id, cliente_id, total, anulada, facturacion' : origen === 'service' ? 'id, cliente_id, total_cobrado, estado, facturacion' : 'id, cliente_id, tipo, recargo, anulado, facturacion';
+    const { data: r } = await admin.from(TABLAS[origen]).select(campos).eq('id', id).maybeSingle();
+    if (!r) falla(`No se encontró ${origen === 'venta' ? 'la venta' : origen === 'service' ? 'el service' : 'el cobro'} #${id}.`);
+    if (r.facturacion !== 'pendiente') falla(`${origen === 'venta' ? 'La venta' : origen === 'service' ? 'El service' : 'El cobro'} #${id} no está pendiente de facturar.`);
+    let monto = 0;
+    if (origen === 'venta') { if (r.anulada) falla(`La venta #${id} está anulada.`); monto = +r.total; }
+    else if (origen === 'service') { if (r.estado !== 'entregado') falla(`El service #${id} todavía no se entregó.`); monto = +r.total_cobrado; }
+    else {
+      if (r.tipo !== 'pago' || r.anulado || !(+r.recargo > 0)) falla(`El cobro #${id} no tiene un recargo para facturar.`);
+      monto = Math.round(Number(p.monto) * 100) / 100;
+      if (!(monto > 0) || monto > +r.recargo + 0.009) falla(`El monto a facturar del cobro #${id} no es válido.`);
+    }
+    monto = Math.round(monto * 100) / 100;
+    if (!(monto > 0)) falla(`${origen === 'venta' ? 'La venta' : 'El service'} #${id} no tiene un importe para facturar.`);
+    items.push({ origen, id, monto, cliente_id: r.cliente_id ?? null });
+  }
+  if (new Set(items.map(i => i.cliente_id ?? 0)).size > 1) falla('Solo se pueden juntar en una factura comprobantes del mismo cliente.');
+  // ya facturado con ARCA (por si la pantalla estaba desactualizada)
+  const { data: yaFact } = await admin.from('comprobante_items').select('origen, origen_id, comprobantes_arca!inner(estado, tipo_cbte)')
+    .in('origen_id', items.map(i => i.id)).in('comprobantes_arca.estado', ['pendiente', 'emitido']).eq('comprobantes_arca.tipo_cbte', FACTURA_C);
+  const dup = (yaFact ?? []).find((y: any) => items.some(i => i.origen === y.origen && i.id === y.origen_id));
+  if (dup) {
+    const que = `${dup.origen === 'venta' ? 'La venta' : dup.origen === 'service' ? 'El service' : 'El cobro'} #${dup.origen_id}`;
+    falla(dup.comprobantes_arca?.estado === 'pendiente' ? `${que} tiene una factura en proceso de confirmación con ARCA. Esperá un minuto y volvé a intentar.` : `${que} ya tiene una factura de ARCA.`);
+  }
+  const total = Math.round(items.reduce((s, i) => s + i.monto, 0) * 100) / 100;
+
+  // 3) Receptor
+  const r = cuerpo.receptor ?? {};
+  const docTipo = Number(r.doc_tipo), condIva = Number(r.cond_iva);
+  let docNro = soloDigitos(r.doc_nro);
+  if (![80, 96, 99].includes(docTipo)) falla('Elegí el tipo de documento del cliente.');
+  if (!COND_IVA_RECEPTOR.includes(condIva)) falla('Elegí la condición frente al IVA del cliente.');
+  if (docTipo === 99) { docNro = '0'; if (condIva !== 5) falla('Un consumidor final sin identificar va con condición "Consumidor final".'); }
+  else if (docTipo === 80 && !cuitValido(docNro)) falla('El CUIT del cliente no es válido.');
+  else if (docTipo === 96 && !/^\d{6,9}$/.test(docNro)) falla('El DNI del cliente no es válido.');
+  const nombre = String(r.nombre || '').trim().slice(0, 100) || (docTipo === 99 ? 'Consumidor Final' : '');
+  const concepto = items.some(i => i.origen === 'service') ? 3 : 1;
+  const fecha = hoyArg();
+
+  // 5) Número: el siguiente al último autorizado en ARCA
+  const tk = await ticketDe(admin, emisor.id, entorno, cred);
+  const auth = authXml({ ...tk, cuit });
+  const ult = leerUltimo(await llamarWsfe(entorno, 'FECompUltimoAutorizado', `${auth}<PtoVta>${pto}</PtoVta><CbteTipo>${FACTURA_C}</CbteTipo>`));
+  if (ult.nro == null) falla(`ARCA no informó el último número autorizado${ult.errores.length ? `: ${ult.errores.join(' · ')}` : ''}.`);
+  const numero = ult.nro + 1;
+
+  // 6) Se anota "pendiente" ANTES de pedir el CAE (si se corta la conexión, después se averigua)
+  const { data: fila, error: errIns } = await admin.from('comprobantes_arca').insert({ emisor_id: emisor.id, entorno, tipo_cbte: FACTURA_C, pto_venta: pto, numero, estado: 'pendiente', fecha_cbte: fecha,
+    concepto, receptor_doc_tipo: docTipo, receptor_doc_nro: docNro, receptor_nombre: nombre, receptor_cond_iva: condIva, cliente_id: items[0].cliente_id, imp_total: total, clave }).select().single();
+  if (errIns) { if (errIns.code === '23505') falla('Hay otra factura emitiéndose en este momento. Esperá unos segundos y probá de nuevo.'); throw errIns; }
+  const { error: errItems } = await admin.from('comprobante_items').insert(items.map(i => ({ comprobante_id: fila.id, origen: i.origen, origen_id: i.id, monto: i.monto })));
+  if (errItems) { await admin.from('comprobantes_arca').delete().eq('id', fila.id); throw errItems; }
+
+  // 7) Pedido de CAE
+  let xml: string;
+  try {
+    const resp = await fetch(URLS[entorno].wsfe, { method: 'POST', headers: { 'Content-Type': 'text/xml; charset=utf-8', SOAPAction: 'http://ar.gov.afip.dif.FEV1/FECAESolicitar' },
+      body: sobreWsfe('FECAESolicitar', armarSolicitud({ auth, pto, tipo: FACTURA_C, numero, fecha, concepto, docTipo, docNro, condIva, total })), signal: AbortSignal.timeout(45_000) });
+    xml = await resp.text();
+  } catch {
+    return falla('No se pudo confirmar con ARCA si la factura se emitió. No la repitas: esperá un minuto y volvé a tocar Emitir, que se verifica sola.');
+  }
+  const c = leerCae(xml);
+  const ahora = new Date().toISOString();
+  if (c.resultado === 'A' && c.cae) {
+    const { data: ok } = await admin.from('comprobantes_arca').update({ estado: 'emitido', cae: c.cae, cae_vto: c.vto, resultado: { observaciones: c.observaciones }, actualizado: ahora }).eq('id', fila.id).select().single();
+    await marcarEmitido(admin, fila.id, pto, numero);
+    return { ...publico(ok), observaciones: c.observaciones };
+  }
+  const motivo = [...c.errores, ...c.observaciones].join(' · ');
+  if (c.resultado === 'R' || c.errores.length) {
+    await admin.from('comprobantes_arca').update({ estado: 'error', error: motivo || 'ARCA rechazó el comprobante.', resultado: { observaciones: c.observaciones, errores: c.errores }, actualizado: ahora }).eq('id', fila.id);
+    return falla(`ARCA no autorizó la factura: ${motivo || 'sin detalle'}`);
+  }
+  // respuesta que no se entiende: queda pendiente y se verifica después
+  return falla('ARCA respondió algo inesperado y no se pudo confirmar la factura. No la repitas: esperá un minuto y volvé a tocar Emitir, que se verifica sola.');
+}
+
 export async function manejar(req: Request) {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: CORS });
   try {
@@ -223,6 +399,11 @@ export async function manejar(req: Request) {
         falla(`ARCA respondió: ${errores.join(' · ')}`);
       }
       return json({ ok: true, entorno, puntos });
+    }
+
+    if (cuerpo.accion === 'emitir') {
+      const { data: u } = await usuario.auth.getUser();
+      return json({ ok: true, comprobante: await emitirFactura(admin, emisor, cred, cuerpo, u?.user?.id ?? null) });
     }
 
     return json({ error: 'Acción desconocida' }, 400);

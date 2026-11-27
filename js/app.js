@@ -2564,6 +2564,21 @@ async function imprimirEntregaOrden(id, n) {
 // FACTURAS: qué ventas y entregas de service hay que facturar y cuáles ya se emitieron.
 // No depende de cómo se cobró: sirve igual si se pagó, quedó en cuenta corriente o fue parte y parte.
 // =====================================================================
+// Filas del detalle de un comprobante (venta, service o recargo de cobro): ítems, descuento, recargo y ajuste al total
+function filasDetalleFactura(x, d) {
+  if (x.origen === 'cobro') return `<tr><td>Recargo por financiación${x.plan ? ` (${esc(x.plan)})` : ''}</td><td class="num">1</td><td class="num nowrap">${money(x.monto)}</td><td class="num nowrap">${money(x.monto)}</td></tr>`;
+  const its = d?.items || [];
+  let suma = its.reduce((s, i) => s + i.cantidad * i.precio_unitario, 0);
+  const filas = its.map(i => `<tr><td>${esc(i.descripcion)}</td><td class="num">${+i.cantidad}</td>
+    <td class="num nowrap">${+i.precio_unitario === 0 ? 'sin cargo' : money(i.precio_unitario)}</td><td class="num nowrap">${money(i.cantidad * i.precio_unitario)}</td></tr>`).join('');
+  const recargo = x.origen === 'venta' ? +d?.recargo || 0 : +x.recargo_entrega || 0;
+  const filaRec = recargo ? `<tr><td colspan="3">Recargo por financiación</td><td class="num nowrap">${money(recargo)}</td></tr>` : '';
+  if (x.origen === 'service' && recargo) suma += recargo;
+  const extra = x.origen === 'venta' ? (+d?.descuento ? `<tr><td colspan="3">Descuento</td><td class="num nowrap">−${money(d.descuento)}</td></tr>` : '') + filaRec
+    : filaRec + (Math.abs(suma - x.monto) > 0.009 ? `<tr><td colspan="3">${its.length ? 'Ajuste al total cobrado' : 'Total del trabajo'}</td><td class="num nowrap">${money(x.monto - suma)}</td></tr>` : '');
+  return filas + extra;
+}
+
 // Detalle para facturar en A4 (o PDF): por cliente, cada venta / service con sus ítems, para armar la factura sin abrir uno por uno
 async function imprimirDetalleFacturar(lista, clientes) {
   if (!lista.length) return toast('No hay comprobantes para incluir', true);
@@ -2571,19 +2586,7 @@ async function imprimirDetalleFacturar(lista, clientes) {
   const porCliente = [];
   lista.forEach((x, k) => { const id = x.cliente_id ?? 0; let g = porCliente.find(y => y.id === id); if (!g) porCliente.push(g = { id, items: [] }); g.items.push({ x, d: det[k] }); });
   const cliDe = id => clientes.find(c => c.id === id);
-  const filasItems = (x, d) => {
-    if (x.origen === 'cobro') return `<tr><td>Recargo por financiación${x.plan ? ` (${esc(x.plan)})` : ''}</td><td class="num">1</td><td class="num nowrap">${money(x.monto)}</td><td class="num nowrap">${money(x.monto)}</td></tr>`;
-    const its = d?.items || [];
-    let suma = its.reduce((s, i) => s + i.cantidad * i.precio_unitario, 0);
-    const filas = its.map(i => `<tr><td>${esc(i.descripcion)}</td><td class="num">${+i.cantidad}</td>
-      <td class="num nowrap">${+i.precio_unitario === 0 ? 'sin cargo' : money(i.precio_unitario)}</td><td class="num nowrap">${money(i.cantidad * i.precio_unitario)}</td></tr>`).join('');
-    const recargo = x.origen === 'venta' ? +d?.recargo || 0 : +x.recargo_entrega || 0;
-    const filaRec = recargo ? `<tr><td colspan="3">Recargo por financiación</td><td class="num nowrap">${money(recargo)}</td></tr>` : '';
-    if (x.origen === 'service' && recargo) suma += recargo;
-    const extra = x.origen === 'venta' ? (+d?.descuento ? `<tr><td colspan="3">Descuento</td><td class="num nowrap">−${money(d.descuento)}</td></tr>` : '') + filaRec
-      : filaRec + (Math.abs(suma - x.monto) > 0.009 ? `<tr><td colspan="3">${its.length ? 'Ajuste al total cobrado' : 'Total del trabajo'}</td><td class="num nowrap">${money(x.monto - suma)}</td></tr>` : '');
-    return filas + extra;
-  };
+  const filasItems = filasDetalleFactura;
   const seccion = (g, k) => {
     const c = cliDe(g.id), total = g.items.reduce((s, { x }) => s + x.monto, 0);
     return `<div class="hoja-pedido" ${k < porCliente.length - 1 ? 'style="page-break-after:always"' : ''}>
@@ -2604,8 +2607,116 @@ async function imprimirDetalleFacturar(lista, clientes) {
   printHTML(porCliente.map(seccion).join(''), PAGINA_A4);
 }
 
+// ---------------------------------------------------------------------
+// Emitir facturas en ARCA (Factura C) desde Facturas
+// ---------------------------------------------------------------------
+const COND_RECEPTOR = [[5, 'Consumidor final'], [1, 'IVA Responsable Inscripto'], [6, 'Responsable Monotributo'], [4, 'IVA Sujeto Exento'], [15, 'IVA No Alcanzado'], [7, 'Sujeto No Categorizado']];
+const COND_APP_A_ARCA = { 'Consumidor Final': 5, 'Responsable Inscripto': 1, 'Monotributo': 6, 'Exento': 4, 'No Responsable': 15 };
+const TIPOS_DOC_ARCA = { 80: 'CUIT', 96: 'DNI', 99: 'Consumidor Final' };
+const emisorTexto = e => `${e.nombre} · CUIT ${cuitFmt(e.cuit)} · PV ${String(e.pto_venta).padStart(4, '0')}${e.entorno === 'produccion' ? '' : ' · PRUEBAS'}`;
+const etiquetaComp = x => x.origen === 'cobro' ? 'Recargo de cobro' : x.origen === 'venta' ? 'Venta' : 'Service';
+
+function emitirArcaModal(items, clientes, emisores, emisoresTodos, onDone) {
+  if (!items.length) return toast('No hay nada pendiente para facturar', true);
+  const c = clientes.find(x => x.id === items[0].cliente_id);
+  const dig = soloDigitos(c?.dni_cuit);
+  const doc0 = dig.length === 11 && cuitOk(dig) ? 80 : /^\d{7,8}$/.test(dig) ? 96 : 99;
+  let ultimo = null; try { ultimo = +localStorage.getItem('gscom_arca_emisor'); } catch {}
+  const emisor0 = emisores.find(e => e.id === ultimo) || emisores[0];
+  const estadoClave = {};   // el mismo intento (mismos datos) reintentado no emite dos veces
+  const m = modal(`Emitir factura en ARCA${c ? ` — ${c.nombre}` : ''}`, `
+    <div id="ae-aviso" style="margin-bottom:.8rem"></div>
+    <div class="field"><label>La factura sale a nombre de</label><select class="input" id="ae-emisor">${emisores.map(e => `<option value="${e.id}" ${e.id === emisor0.id ? 'selected' : ''}>${esc(emisorTexto(e))}</option>`).join('')}</select></div>
+    <table class="tbl small" style="margin-bottom:.8rem"><tbody>${items.map(x => `<tr><td><label style="display:flex;gap:.4rem;align-items:center"><input type="checkbox" data-sel="${x.clave}" checked> ${etiquetaComp(x)} #${x.numero}</label></td><td>${fdate(x.fechaRef)}</td><td class="num">${money(x.monto)}</td></tr>`).join('')}
+      <tr><td colspan="2"><b>Total (Factura C)</b></td><td class="num"><b id="ae-total"></b></td></tr></tbody></table>
+    <div class="row"><div class="field"><label>Cliente</label><select class="input" id="ae-doc"><option value="99" ${doc0 === 99 ? 'selected' : ''}>Consumidor final (sin identificar)</option><option value="96" ${doc0 === 96 ? 'selected' : ''}>DNI</option><option value="80" ${doc0 === 80 ? 'selected' : ''}>CUIT</option></select></div>
+      <div class="field"><label>N° de documento</label><input class="input" id="ae-nro" inputmode="numeric" value="${doc0 === 99 ? '' : esc(dig)}"></div></div>
+    <div class="row"><div class="field"><label>Nombre / razón social</label><input class="input" id="ae-nombre" value="${esc(c?.nombre || '')}" placeholder="Consumidor Final"></div>
+      <div class="field"><label>Condición frente al IVA</label><select class="input" id="ae-cond">${COND_RECEPTOR.map(([k, l]) => `<option value="${k}" ${k === (doc0 === 99 ? 5 : COND_APP_A_ARCA[c?.condicion_iva] || 5) ? 'selected' : ''}>${l}</option>`).join('')}</select></div></div>
+    <p class="small muted">Una vez emitida no se puede borrar: si hay un error se anula con una nota de crédito.</p>`,
+    `<button class="btn" data-close>Cancelar</button><button class="btn primary" id="ok">Emitir factura</button>`);
+  const elegidos = () => items.filter(x => $(`[data-sel="${x.clave}"]`, m.el).checked);
+  const emisorElegido = () => emisores.find(e => e.id === +$('#ae-emisor', m.el).value);
+  const repintar = () => {
+    const tot = elegidos().reduce((s, x) => s + x.monto, 0);
+    $('#ae-total', m.el).textContent = money(tot);
+    $('#ok', m.el).textContent = `Emitir factura por ${money(tot)}`;
+    const e = emisorElegido();
+    $('#ae-aviso', m.el).innerHTML = e.entorno === 'produccion'
+      ? '<div class="small" style="background:var(--accent-soft);padding:.5rem .7rem;border-radius:8px">Entorno <b>real</b>: la factura tiene validez fiscal.</div>'
+      : '<div class="small" style="background:var(--warn-soft);padding:.5rem .7rem;border-radius:8px"><b>Entorno de pruebas</b> de ARCA: la factura <b>no tiene validez fiscal</b>.</div>';
+    const cf = $('#ae-doc', m.el).value === '99';
+    $('#ae-nro', m.el).disabled = cf; if (cf) { $('#ae-nro', m.el).value = ''; $('#ae-cond', m.el).value = '5'; }
+    $('#ae-cond', m.el).disabled = cf;
+  };
+  $$('[data-sel]', m.el).forEach(x => x.onchange = repintar);
+  $('#ae-emisor', m.el).onchange = repintar; $('#ae-doc', m.el).onchange = repintar;
+  repintar();
+  $('#ok', m.el).onclick = () => run(async () => {
+    const sel = elegidos(); if (!sel.length) return toast('No elegiste ningún comprobante', true);
+    const e = emisorElegido(), docTipo = +$('#ae-doc', m.el).value, nro = soloDigitos($('#ae-nro', m.el).value);
+    if (docTipo === 80 && !cuitOk(nro)) return toast('El CUIT del cliente no es válido', true);
+    if (docTipo === 96 && !/^\d{6,9}$/.test(nro)) return toast('El DNI del cliente no es válido', true);
+    const tot = sel.reduce((s, x) => s + x.monto, 0);
+    if (!confirm(`Se va a emitir una Factura C por ${money(tot)} a nombre de ${e.nombre}${e.entorno === 'produccion' ? '' : ' (PRUEBAS: sin validez fiscal)'}.\n\n¿Confirmás?`)) return;
+    const datos = { emisor_id: e.id, items: sel.map(x => ({ origen: x.origen, id: x.id, ...(x.origen === 'cobro' ? { monto: x.monto } : {}) })),
+      receptor: { doc_tipo: docTipo, doc_nro: nro, nombre: $('#ae-nombre', m.el).value.trim(), cond_iva: +$('#ae-cond', m.el).value } };
+    const comp = await store.emitirArca({ ...datos, clave: claveReintento(estadoClave, datos) });
+    try { localStorage.setItem('gscom_arca_emisor', String(e.id)); } catch {}
+    m.close(); onDone();
+    const r = modal('Factura emitida', `<div class="pill green" style="margin-bottom:.7rem">Autorizada por ARCA</div>
+      <p style="font-size:1.15rem;margin-bottom:.4rem">Factura C <b class="mono">${esc(comp.numero_completo)}</b> · ${money(comp.imp_total)}</p>
+      <p class="small">CAE <span class="mono">${esc(comp.cae)}</span> · vence ${fdate(comp.cae_vto)}</p>
+      ${comp.entorno === 'homologacion' ? '<p class="small" style="background:var(--warn-soft);padding:.5rem .7rem;border-radius:8px;margin-top:.6rem">Es una factura de <b>prueba</b>: no tiene validez fiscal.</p>' : ''}
+      ${(comp.observaciones || []).length ? `<p class="small muted" style="margin-top:.6rem">Observaciones de ARCA: ${esc(comp.observaciones.join(' · '))}</p>` : ''}`,
+      `<button class="btn" data-close>Cerrar</button><button class="btn primary" id="imprimir">Imprimir factura</button>`);
+    $('#imprimir', r.el).onclick = () => run(() => imprimirFacturaArca(comp.id, emisoresTodos));
+  });
+}
+
+// Factura A4 con los datos que exige ARCA (y el QR). Detalle: el mismo que "Detalle para facturar".
+async function imprimirFacturaArca(compId, emisores) {
+  const c = await store.comprobanteArca(compId);
+  const e = emisores.find(x => x.id === c.emisor_id);
+  if (!e) return toast('No se encontró el emisor de esta factura', true);
+  const cli = c.cliente_id ? await store.cliente(c.cliente_id).catch(() => null) : null;
+  const partes = await Promise.all(c.items.map(async it => {
+    if (it.origen === 'cobro') { const mv = await store.ccMovimiento(it.origen_id).catch(() => null); return { titulo: `Cobro de cuenta corriente, recibo #${it.origen_id}`, filas: filasDetalleFactura({ origen: 'cobro', monto: +it.monto, plan: mv?.plan }, null) }; }
+    if (it.origen === 'venta') { const d = await store.venta(it.origen_id); return { titulo: `Venta #${d.numero ?? it.origen_id}`, filas: filasDetalleFactura({ origen: 'venta', monto: +it.monto }, d) }; }
+    const d = await store.orden(it.origen_id); return { titulo: `Service #${d.numero ?? it.origen_id}`, filas: filasDetalleFactura({ origen: 'service', monto: +it.monto, recargo_entrega: d.recargo_entrega }, d) };
+  }));
+  const nro = `${String(c.pto_venta).padStart(4, '0')}-${String(c.numero).padStart(8, '0')}`;
+  const qr = btoa(JSON.stringify({ ver: 1, fecha: c.fecha_cbte, cuit: +e.cuit, ptoVta: c.pto_venta, tipoCmp: c.tipo_cbte, nroCmp: c.numero, importe: +c.imp_total, moneda: 'PES', ctz: 1,
+    tipoDocRec: c.receptor_doc_tipo, nroDocRec: +c.receptor_doc_nro || 0, tipoCodAut: 'E', codAut: +c.cae }));
+  const prueba = c.entorno !== 'produccion';
+  const titulo = document.title;
+  document.title = `Factura C ${nro}`;
+  window.addEventListener('afterprint', function volver() { window.removeEventListener('afterprint', volver); document.title = titulo; });
+  printHTML(`<style>.fa{font:10pt/1.35 Arial,Helvetica,sans-serif;color:#000;padding:12mm;box-sizing:border-box}.fa table{width:100%;border-collapse:collapse}
+      .fa .caja{border:1px solid #000}.fa .det td,.fa .det th{padding:1.2mm 2mm;border-bottom:1px solid #ccc;text-align:left;vertical-align:top}.fa .det th{background:#eee;border-bottom:1px solid #000}
+      .fa .num{text-align:right!important;white-space:nowrap}.fa .sub td{background:#f5f5f5;font-weight:bold}</style>
+    <div class="fa">
+    ${prueba ? '<div style="border:2px solid #c00;color:#c00;text-align:center;font-weight:bold;padding:2mm;margin-bottom:4mm">COMPROBANTE DE PRUEBA — SIN VALIDEZ FISCAL (entorno de homologación de ARCA)</div>' : ''}
+    <table class="caja"><tr>
+      <td style="width:46%;padding:4mm;vertical-align:top"><div style="font-size:15pt;font-weight:bold">${esc(e.razon_social || e.nombre)}</div>
+        <div style="margin-top:2mm">Domicilio Comercial: ${esc(e.domicilio || '—')}</div><div>Condición frente al IVA: <b>Responsable Monotributo</b></div></td>
+      <td style="width:8%;text-align:center;vertical-align:top;border-left:1px solid #000;border-right:1px solid #000;padding:2mm"><div style="font-size:26pt;font-weight:bold;border:1px solid #000;margin:0 auto 1mm;width:15mm">C</div><div style="font-size:8pt">COD. 011</div></td>
+      <td style="width:46%;padding:4mm;vertical-align:top"><div style="font-size:15pt;font-weight:bold">FACTURA</div>
+        <div style="margin-top:2mm">Punto de Venta: <b>${String(c.pto_venta).padStart(4, '0')}</b> &nbsp; Comp. Nro: <b>${String(c.numero).padStart(8, '0')}</b></div>
+        <div>Fecha de Emisión: <b>${fdate(c.fecha_cbte)}</b></div><div>CUIT: <b>${cuitFmt(e.cuit)}</b></div>${e.inicio_actividades ? `<div>Fecha de Inicio de Actividades: <b>${fdate(e.inicio_actividades)}</b></div>` : ''}</td></tr></table>
+    <table class="caja" style="margin-top:3mm"><tr><td style="padding:3mm 4mm">
+      <div>${TIPOS_DOC_ARCA[c.receptor_doc_tipo] === 'Consumidor Final' ? '' : `${TIPOS_DOC_ARCA[c.receptor_doc_tipo]}: <b>${esc(c.receptor_doc_nro)}</b> &nbsp; `}Apellido y Nombre / Razón Social: <b>${esc(c.receptor_nombre || 'Consumidor Final')}</b></div>
+      <div>Condición frente al IVA: <b>${esc(COND_RECEPTOR.find(([k]) => k === c.receptor_cond_iva)?.[1] || '')}</b>${cli?.direccion ? ` &nbsp; Domicilio: ${esc(cli.direccion)}` : ''}</div></td></tr></table>
+    <table class="det" style="margin-top:4mm"><thead><tr><th style="width:58%">Detalle</th><th class="num">Cant.</th><th class="num">Precio unit.</th><th class="num">Subtotal</th></tr></thead><tbody>
+      ${partes.map(p => `<tr class="sub"><td colspan="4">${esc(p.titulo)}</td></tr>${p.filas}`).join('')}</tbody></table>
+    <table style="margin-top:4mm"><tr><td></td><td style="width:45%;text-align:right;font-size:13pt;border-top:2px solid #000;padding-top:2mm"><b>Importe Total: ${money(c.imp_total)}</b></td></tr></table>
+    <table style="margin-top:8mm"><tr><td style="width:34mm;vertical-align:top"><div style="width:30mm">${qrSVG('https://www.afip.gob.ar/fe/qr/?p=' + qr)}</div></td>
+      <td style="vertical-align:top;padding-left:4mm"><div style="font-size:11pt;font-weight:bold">Comprobante Autorizado</div>
+        <div style="margin-top:2mm">CAE N°: <b>${esc(c.cae)}</b></div><div>Fecha de Vto. de CAE: <b>${fdate(c.cae_vto)}</b></div></td></tr></table></div>`, PAGINA_A4);
+}
+
 ROUTES.facturas = async ({ q }) => {
-  const [ventas, ordenes, clientes, recargos] = await Promise.all([store.ventas(), store.ordenes(), store.clientes(), recargosAFacturar().catch(() => [])]);
+  const [ventas, ordenes, clientes, recargos, emisores, compItems] = await Promise.all([store.ventas(), store.ordenes(), store.clientes(), recargosAFacturar().catch(() => []), store.arcaEmisores().catch(() => []), store.comprobantesArca().catch(() => [])]);
   const nombreDe = id => clientes.find(c => c.id === id)?.nombre || 'Consumidor final';
   // Ventas y entregas de service en una sola lista. "cancelada": venta anulada, o service cuya entrega se anuló / todavía no se entregó
   const facturables = [
@@ -2614,13 +2725,17 @@ ROUTES.facturas = async ({ q }) => {
     // el recargo de un cobro de cuenta corriente: se factura aparte de la venta (el número es el del recibo)
     ...recargos.map(m => ({ ...m, origen: 'cobro', numero: m.id, clave: `c${m.id}`, fechaRef: m.fecha, monto: m.monto_factura, cancelada: !!m.anulado })),
   ].sort((a, b) => String(b.fechaRef).localeCompare(String(a.fechaRef)));
+  // Facturas ya emitidas con ARCA (para imprimirlas) y emisores con los que se puede emitir
+  const arcaDe = new Map(compItems.map(i => [`${i.origen === 'venta' ? 'v' : i.origen === 'service' ? 's' : 'c'}${i.origen_id}`, i.comprobante]));
+  facturables.forEach(x => { x.arca = arcaDe.get(x.clave) || null; });
+  const emisoresArca = emisores.filter(e => e.activo && e.pto_venta), puedeArca = emisoresArca.length > 0;
   const anticipos = await store.anticiposDeOrdenes(facturables.filter(x => x.origen === 'service').map(x => x.id)).catch(() => []);
   const pendientes = facturables.filter(x => x.facturacion === 'pendiente' && !x.cancelada);
   const emitidas = facturables.filter(x => x.facturacion === 'emitida');
   const montoPend = pendientes.reduce((s, x) => s + x.monto, 0);
   let filtro = q.get('estado') || 'pendiente', texto = '';
   view().innerHTML = `
-  <div class="page-head"><div><h1>Facturas</h1><div class="small muted">Control de qué ventas y entregas de service hay que facturar. Es solo un registro: no emite nada en AFIP. El estado se carga al vender o entregar, o desde cada venta u orden.</div></div>
+  <div class="page-head"><div><h1>Facturas</h1><div class="small muted">Control de qué ventas y entregas de service hay que facturar. ${puedeArca ? 'Desde acá se emite la Factura C en ARCA; "Marcar emitida" sirve para una que ya hiciste por otro lado.' : 'Es solo un registro: no emite nada en AFIP.'} El estado se carga al vender o entregar, o desde cada venta u orden.</div></div>
     <div class="actions"><button class="btn" id="pdf-pend" title="Todas las pendientes de emitir (respetando la búsqueda), una hoja por cliente con el detalle de cada venta o service">🖨 Detalle para facturar (PDF)</button></div></div>
   <div class="grid grid-2" style="margin-bottom:1rem">
     <div class="card kpi"><div class="label">Pendientes de emitir</div><div class="value" style="${pendientes.length ? 'color:var(--warn)' : ''}">${pendientes.length}</div><div class="sub">${money(montoPend)} sin factura</div></div>
@@ -2683,7 +2798,9 @@ ROUTES.facturas = async ({ q }) => {
       <td class="nowrap">${fdate(x.fechaRef)}<div class="small muted">${daysSince(x.fechaRef) === 0 ? 'hoy' : `hace ${daysSince(x.fechaRef)} d`}</div></td>
       <td>${enGrupo ? '<span class="muted">↳</span>' : esc(nombreDe(x.cliente_id))}</td><td class="num nowrap">${money(x.monto)}</td><td>${cobro(x)}</td>
       <td>${pillFactura(x)}${x.cancelada ? ` <span class="pill red">${x.origen === 'cobro' ? 'Cobro anulado' : x.origen === 'venta' ? 'Anulada' : 'Entrega anulada'}${x.facturacion === 'emitida' ? ': falta nota de crédito' : ''}</span>` : ''}</td>
-      <td class="right nowrap">${x.facturacion === 'pendiente' && !x.cancelada ? `<button class="btn sm ok" data-emitir="${x.clave}">Marcar emitida</button>` : `<button class="btn sm" data-fact="${x.clave}">Cambiar</button>`}</td></tr>`;
+      <td class="right nowrap">${x.facturacion === 'pendiente' && !x.cancelada
+        ? `${puedeArca ? `<button class="btn sm primary" data-arca="${x.clave}">Emitir en ARCA</button> ` : ''}<button class="btn sm ${puedeArca ? '' : 'ok'}" data-emitir="${x.clave}">Marcar emitida</button>`
+        : x.arca ? `<button class="btn sm" data-imprimir="${x.clave}">Imprimir</button>` : `<button class="btn sm" data-fact="${x.clave}">Cambiar</button>`}</td></tr>`;
     // Agrupado: una fila por cliente (en el orden en que aparece su primer comprobante); los que tienen uno solo quedan como fila común
     const grupos = [];
     if (agrupar) l.forEach(x => { const k = String(x.cliente_id ?? 0); let g = grupos.find(y => y.k === k); if (!g) grupos.push(g = { k, items: [] }); g.items.push(x); });
@@ -2697,7 +2814,7 @@ ROUTES.facturas = async ({ q }) => {
         <td><b>${esc(nombreDe(it[0].cliente_id))}</b></td><td class="num nowrap"><b>${money(total)}</b></td>
         <td>${cc > 0.009 ? `<span class="pill amber">Cuenta corriente ${money(cc)}</span>` : ''}${total - cc > 0.009 ? `${cc > 0.009 ? '<br>' : ''}<span class="small">Cobrado ${money(total - cc)}</span>` : ''}</td>
         <td>${pend.length ? `<span class="pill amber">${pend.length} pendiente${pend.length > 1 ? 's' : ''}</span>` : ''} ${emit ? `<span class="pill green">${emit} emitida${emit > 1 ? 's' : ''}</span>` : ''}</td>
-        <td class="right nowrap"><button class="btn sm" data-ver-grupo="${g.k}">${abierto ? 'Ocultar ▴' : 'Ver detalle ▾'}</button> ${pend.length ? `<button class="btn sm" data-pdf-grupo="${g.k}" title="Detalle de los pendientes de este cliente para armar la factura">PDF</button> ` : ''}${pend.length > 1 ? `<button class="btn sm ok" data-emitir-grupo="${g.k}" title="Una sola factura para todos los pendientes de este cliente">Marcar emitidas (${pend.length})</button>` : ''}</td></tr>`;
+        <td class="right nowrap"><button class="btn sm" data-ver-grupo="${g.k}">${abierto ? 'Ocultar ▴' : 'Ver detalle ▾'}</button> ${pend.length ? `<button class="btn sm" data-pdf-grupo="${g.k}" title="Detalle de los pendientes de este cliente para armar la factura">PDF</button> ` : ''}${puedeArca && pend.length ? `<button class="btn sm primary" data-arca-grupo="${g.k}" title="Una sola factura para todos los pendientes de este cliente">Emitir en ARCA (${pend.length})</button> ` : ''}${pend.length > 1 ? `<button class="btn sm ${puedeArca ? '' : 'ok'}" data-emitir-grupo="${g.k}" title="Una sola factura para todos los pendientes de este cliente">Marcar emitidas (${pend.length})</button>` : ''}</td></tr>`;
     };
     $('#rows').innerHTML = (agrupar ? grupos.map(g => g.items.length > 1 ? filaGrupo(g) + g.items.map((x, k) => fila(x, true, k === g.items.length - 1)).join('') : fila(g.items[0])).join('') : l.map(x => fila(x)).join(''))
       || `<tr><td colspan="7" class="empty">${filtro === 'pendiente' ? 'No hay nada con la factura pendiente de emitir.' : 'No hay nada en este estado.'}</td></tr>`;
@@ -2721,6 +2838,9 @@ ROUTES.facturas = async ({ q }) => {
     });
     $$('[data-emitir]').forEach(b => b.onclick = () => { const x = de(b.dataset.emitir); facturaModal({ ...x, facturacion: 'emitida' }, () => render(), tipoFact(x)); });
     $$('[data-fact]').forEach(b => b.onclick = () => { const x = de(b.dataset.fact); facturaModal(x, () => render(), tipoFact(x)); });
+    $$('[data-arca]').forEach(b => b.onclick = () => emitirArcaModal([de(b.dataset.arca)], clientes, emisoresArca, emisores, () => render()));
+    $$('[data-arca-grupo]').forEach(b => b.onclick = () => { const g = grupos.find(y => y.k === b.dataset.arcaGrupo); emitirArcaModal(g.items.filter(x => x.facturacion === 'pendiente' && !x.cancelada), clientes, emisoresArca, emisores, () => render()); });
+    $$('[data-imprimir]').forEach(b => b.onclick = () => run(() => imprimirFacturaArca(de(b.dataset.imprimir).arca.id, emisores)));
   };
   $('#buscar').oninput = e => { texto = e.target.value.trim(); paint(); };
   $('#pdf-pend').onclick = () => run(() => imprimirDetalleFacturar(pendientes.slice().reverse().filter(x => matches(texto, `#${x.numero}`, nombreDe(x.cliente_id), x.factura_nro)), clientes));
