@@ -5572,7 +5572,7 @@ async function pintarEmisorArca(emisores, sel) {
   });
 
   const portal = real
-    ? `En ARCA, entrando con la clave fiscal de <b>${esc(e.nombre)}</b>: servicio <b>Administración de Certificados Digitales</b> → elegí el CUIT → <b>Agregar alias</b> → escribí el alias <b>gscom-prod</b> y pegá el pedido → te devuelve el certificado (.crt) para copiar. Después, en <b>Administrador de Relaciones de Clave Fiscal</b> → <b>Nueva relación</b> → servicio: ARCA → WebService → <b>Facturación Electrónica</b>; como representante elegí el alias <b>gscom-prod</b>.`
+    ? `En ARCA, entrando con la clave fiscal de <b>${esc(e.nombre)}</b>: servicio <b>Administración de Certificados Digitales</b> → elegí el CUIT → <b>Agregar alias</b> → escribí el alias <b>gscomapp</b> y pegá el pedido → te devuelve el certificado (.crt) para copiar. Después, en <b>Administrador de Relaciones de Clave Fiscal</b> → <b>Nueva relación</b> → servicio: ARCA → WebService → <b>Facturación Electrónica</b>; como representante elegí el alias <b>gscomapp</b>.`
     : `En ARCA, entrando con la clave fiscal de <b>${esc(e.nombre)}</b>: agregá el servicio <b>WSASS - Autogestión Certificados Homologación</b> (en Administrador de Relaciones de Clave Fiscal → Adherir Servicio) y entrá → <b>Nuevo certificado</b> → nombre <b>gscom-homo</b>, pegá el pedido → te devuelve el certificado (.crt) para copiar. Después, en el mismo servicio → <b>Crear autorización a servicio</b> → elegí el alias y el servicio <b>wsfe</b> (Facturación Electrónica).`;
   const csr = est.csr, pasos = $('#arca-pasos');
   pasos.innerHTML = `
