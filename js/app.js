@@ -2642,7 +2642,8 @@ function emitirArcaModal(items, clientes, emisores, emisoresTodos, onDone) {
     <div class="small muted" style="margin-bottom:.3rem">Detalle de la factura: podés cambiar la descripción, la cantidad y el precio de cada línea, quitar o agregar líneas, y cambiar el total. Se factura lo que quede acá, aunque no coincida con lo cobrado.</div>
     <table class="tbl small" style="margin-bottom:.8rem"><tbody>${items.map(x => `<tr><td style="border-bottom:0;padding-bottom:.1rem"><label style="display:flex;gap:.4rem;align-items:center"><input type="checkbox" data-sel="${x.clave}" checked> <span class="muted">${etiquetaComp(x)} #${x.numero} · ${fdate(x.fechaRef)}</span></label></td><td class="num" style="border-bottom:0;padding-bottom:.1rem" data-monto="${x.clave}">${money(x.monto)}</td></tr>
       <tr><td colspan="2" id="ae-det-${x.clave}" style="padding-top:.1rem"><span class="muted">Cargando el detalle…</span></td></tr>`).join('')}
-      <tr><td><b>Total (Factura C)</b> <span class="muted" id="ae-total-cobrado"></span></td><td class="num"><input class="input" id="ae-total-in" inputmode="decimal" title="Podés cambiar el total: la diferencia se agrega como una línea de ajuste" style="width:8.5rem;text-align:right;font-weight:700;padding:.3rem .5rem"></td></tr></tbody></table>
+      <tr><td><b>Total (Factura C)</b></td><td class="num"><input class="input" id="ae-total-in" inputmode="decimal" title="Podés cambiar el total: la diferencia se agrega como una línea de ajuste" style="width:8.5rem;text-align:right;font-weight:700;padding:.3rem .5rem"></td></tr></tbody></table>
+    <div id="ae-total-cobrado" class="small" style="margin:-.5rem 0 .8rem"></div>
     <div class="row"><div class="field"><label>Cliente</label><select class="input" id="ae-doc"><option value="99" ${doc0 === 99 ? 'selected' : ''}>Consumidor final (sin identificar)</option><option value="96" ${doc0 === 96 ? 'selected' : ''}>DNI</option><option value="80" ${doc0 === 80 ? 'selected' : ''}>CUIT</option></select></div>
       <div class="field"><label>N° de documento</label><div style="display:flex;gap:.4rem"><input class="input" id="ae-nro" inputmode="numeric" value="${doc0 === 99 ? '' : esc(dig)}" style="flex:1">
         <button class="btn" id="ae-buscar" type="button" title="Trae del padrón de ARCA la razón social, la condición frente al IVA y el domicilio de ese CUIT">Buscar en ARCA</button></div></div></div>
@@ -2721,7 +2722,10 @@ function emitirArcaModal(items, clientes, emisores, emisoresTodos, onDone) {
   const repintar = () => {
     const tot = totalFactura(), cobrado = r2(elegidos().reduce((s, x) => s + x.monto, 0));
     if (document.activeElement !== $('#ae-total-in', m.el)) $('#ae-total-in', m.el).value = tot.toFixed(2).replace('.', ',');
-    $('#ae-total-cobrado', m.el).textContent = Math.abs(tot - cobrado) > 0.009 ? `(lo cobrado: ${money(cobrado)})` : '';
+    // aviso (no impide emitir) si se factura distinto de lo cobrado
+    const dif = r2(tot - cobrado);
+    $('#ae-total-cobrado', m.el).innerHTML = Math.abs(dif) > 0.009
+      ? `<div style="background:var(--warn-soft);padding:.45rem .7rem;border-radius:8px">⚠ Se factura <b>${money(Math.abs(dif))} ${dif > 0 ? 'de más' : 'de menos'}</b> que lo cobrado (${money(cobrado)}). Se puede emitir igual.</div>` : '';
     $('#ok', m.el).textContent = `Emitir factura por ${money(tot)}`;
     const e = emisorElegido();
     $('#ae-aviso', m.el).innerHTML = e.entorno === 'produccion'
@@ -2731,6 +2735,7 @@ function emitirArcaModal(items, clientes, emisores, emisoresTodos, onDone) {
     $('#ae-nro', m.el).disabled = cf; if (cf) { $('#ae-nro', m.el).value = ''; $('#ae-cond', m.el).value = '5'; }
     $('#ae-cond', m.el).disabled = cf;
     $('#ae-buscar', m.el).disabled = $('#ae-doc', m.el).value !== '80';
+    if ($('#ae-doc', m.el).value !== '80') { $('#ae-padron', m.el).innerHTML = ''; consultado = ''; }   // sin CUIT: no queda el aviso de una consulta anterior
   };
   // Datos del CUIT según el padrón de ARCA: completa razón social y condición frente al IVA (y el domicilio, si estaba vacío)
   let consultado = '';
@@ -2781,7 +2786,9 @@ function emitirArcaModal(items, clientes, emisores, emisoresTodos, onDone) {
       if (!(totalDe(x) > 0)) return toast(`El total de ${etiquetaComp(x)} #${x.numero} tiene que ser mayor que cero`, true);
     }
     const tot = totalFactura();
-    if (!confirm(`Se va a emitir una Factura C por ${money(tot)} a nombre de ${e.nombre}${e.entorno === 'produccion' ? '' : ' (PRUEBAS: sin validez fiscal)'}.\n\n¿Confirmás?`)) return;
+    const difCobro = r2(tot - sel.reduce((s, x) => s + x.monto, 0));
+    if (!confirm(`Se va a emitir una Factura C por ${money(tot)} a nombre de ${e.nombre}${e.entorno === 'produccion' ? '' : ' (PRUEBAS: sin validez fiscal)'}.`
+      + (Math.abs(difCobro) > 0.009 ? `\n\nOjo: es ${money(Math.abs(difCobro))} ${difCobro > 0 ? 'más' : 'menos'} que lo cobrado.` : '') + '\n\n¿Confirmás?')) return;
     const datos = { emisor_id: e.id, items: sel.map(x => ({ origen: x.origen, id: x.id, ...(x.origen === 'cobro' ? { monto: x.monto } : {}), ...(detalleDe(x) ? { detalle: detalleDe(x) } : {}) })),
       receptor: { doc_tipo: docTipo, doc_nro: nro, nombre: $('#ae-nombre', m.el).value.trim(), cond_iva: +$('#ae-cond', m.el).value, domicilio: $('#ae-dom', m.el).value.trim() },
       condicion_venta: $('#ae-cv', m.el).value };
