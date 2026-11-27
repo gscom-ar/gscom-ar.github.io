@@ -2639,8 +2639,10 @@ function emitirArcaModal(items, clientes, emisores, emisoresTodos, onDone) {
   const m = modal(`Emitir factura en ARCA${c ? ` — ${c.nombre}` : ''}`, `
     <div id="ae-aviso" style="margin-bottom:.8rem"></div>
     <div class="field"><label>La factura sale a nombre de</label><select class="input" id="ae-emisor">${emisores.map(e => `<option value="${e.id}" ${e.id === emisor0.id ? 'selected' : ''}>${esc(emisorTexto(e))}</option>`).join('')}</select></div>
-    <table class="tbl small" style="margin-bottom:.8rem"><tbody>${items.map(x => `<tr><td><label style="display:flex;gap:.4rem;align-items:center"><input type="checkbox" data-sel="${x.clave}" checked> ${etiquetaComp(x)} #${x.numero}</label></td><td>${fdate(x.fechaRef)}</td><td class="num">${money(x.monto)}</td></tr>`).join('')}
-      <tr><td colspan="2"><b>Total (Factura C)</b></td><td class="num"><b id="ae-total"></b></td></tr></tbody></table>
+    <div class="small muted" style="margin-bottom:.3rem">Detalle de la factura: podés cambiar el texto de cada línea (los importes no cambian).</div>
+    <table class="tbl small" style="margin-bottom:.8rem"><tbody>${items.map(x => `<tr><td style="border-bottom:0;padding-bottom:.1rem"><label style="display:flex;gap:.4rem;align-items:center"><input type="checkbox" data-sel="${x.clave}" checked> <span class="muted">${etiquetaComp(x)} #${x.numero} · ${fdate(x.fechaRef)}</span></label></td><td class="num" style="border-bottom:0;padding-bottom:.1rem">${money(x.monto)}</td></tr>
+      <tr><td colspan="2" id="ae-det-${x.clave}" style="padding-top:.1rem"><span class="muted">Cargando el detalle…</span></td></tr>`).join('')}
+      <tr><td><b>Total (Factura C)</b></td><td class="num"><b id="ae-total"></b></td></tr></tbody></table>
     <div class="row"><div class="field"><label>Cliente</label><select class="input" id="ae-doc"><option value="99" ${doc0 === 99 ? 'selected' : ''}>Consumidor final (sin identificar)</option><option value="96" ${doc0 === 96 ? 'selected' : ''}>DNI</option><option value="80" ${doc0 === 80 ? 'selected' : ''}>CUIT</option></select></div>
       <div class="field"><label>N° de documento</label><div style="display:flex;gap:.4rem"><input class="input" id="ae-nro" inputmode="numeric" value="${doc0 === 99 ? '' : esc(dig)}" style="flex:1">
         <button class="btn" id="ae-buscar" type="button" title="Trae del padrón de ARCA la razón social, la condición frente al IVA y el domicilio de ese CUIT">Buscar en ARCA</button></div></div></div>
@@ -2653,6 +2655,21 @@ function emitirArcaModal(items, clientes, emisores, emisoresTodos, onDone) {
     `<button class="btn" data-close>Cancelar</button><button class="btn primary" id="ok">Emitir factura</button>`);
   const elegidos = () => items.filter(x => $(`[data-sel="${x.clave}"]`, m.el).checked);
   const emisorElegido = () => emisores.find(e => e.id === +$('#ae-emisor', m.el).value);
+  // Detalle de cada comprobante (sus productos / trabajos): se muestra con el texto editable y es lo que se imprime
+  const lineasDe = {};
+  items.forEach(async x => {
+    const celda = $(`#ae-det-${x.clave}`, m.el);
+    try {
+      const d = x.origen === 'venta' ? await store.venta(x.id) : x.origen === 'service' ? await store.orden(x.id) : null;
+      const mv = x.origen === 'cobro' ? await store.ccMovimiento(x.id).catch(() => null) : null;
+      const lineas = lineasFactura(x.origen === 'cobro' ? { origen: 'cobro', monto: x.monto, plan: mv?.plan } : x.origen === 'service' ? { origen: 'service', monto: x.monto, recargo_entrega: d?.recargo_entrega } : { origen: 'venta', monto: x.monto }, d);
+      lineasDe[x.clave] = lineas;
+      celda.innerHTML = lineas.map((l, i) => `<div style="display:flex;gap:.5rem;align-items:center;margin:.15rem 0">
+        <input class="input" data-det="${x.clave}" data-i="${i}" value="${esc(l.desc)}" maxlength="200" style="flex:1;padding:.3rem .5rem;font-size:.85rem">
+        <span class="muted nowrap">${+l.cant !== 1 ? `${+l.cant} × ${money(l.precio)}` : ''}</span><span class="num nowrap" style="min-width:5.5rem">${money(l.sub)}</span></div>`).join('');
+    } catch { celda.innerHTML = '<span class="muted">No se pudo cargar el detalle: se imprime el de siempre.</span>'; }
+  });
+  const detalleDe = x => lineasDe[x.clave]?.map((l, i) => ({ ...l, desc: $(`[data-det="${x.clave}"][data-i="${i}"]`, m.el)?.value.trim() || l.desc }));
   const repintar = () => {
     const tot = elegidos().reduce((s, x) => s + x.monto, 0);
     $('#ae-total', m.el).textContent = money(tot);
@@ -2707,7 +2724,7 @@ function emitirArcaModal(items, clientes, emisores, emisoresTodos, onDone) {
     if (docTipo === 96 && !/^\d{6,9}$/.test(nro)) return toast('El DNI del cliente no es válido', true);
     const tot = sel.reduce((s, x) => s + x.monto, 0);
     if (!confirm(`Se va a emitir una Factura C por ${money(tot)} a nombre de ${e.nombre}${e.entorno === 'produccion' ? '' : ' (PRUEBAS: sin validez fiscal)'}.\n\n¿Confirmás?`)) return;
-    const datos = { emisor_id: e.id, items: sel.map(x => ({ origen: x.origen, id: x.id, ...(x.origen === 'cobro' ? { monto: x.monto } : {}) })),
+    const datos = { emisor_id: e.id, items: sel.map(x => ({ origen: x.origen, id: x.id, ...(x.origen === 'cobro' ? { monto: x.monto } : {}), ...(detalleDe(x) ? { detalle: detalleDe(x) } : {}) })),
       receptor: { doc_tipo: docTipo, doc_nro: nro, nombre: $('#ae-nombre', m.el).value.trim(), cond_iva: +$('#ae-cond', m.el).value, domicilio: $('#ae-dom', m.el).value.trim() },
       condicion_venta: $('#ae-cv', m.el).value };
     const comp = await store.emitirArca({ ...datos, clave: claveReintento(estadoClave, datos) });
@@ -2748,6 +2765,7 @@ async function imprimirFacturaArca(compId, emisores) {
   if (!e) return toast('No se encontró el emisor de esta factura', true);
   const cli = c.cliente_id ? await store.cliente(c.cliente_id).catch(() => null) : null;
   const partes = await Promise.all(c.items.map(async it => {
+    if (Array.isArray(it.detalle) && it.detalle.length) return { lineas: it.detalle };   // el detalle que se dejó al emitir
     if (it.origen === 'cobro') { const mv = await store.ccMovimiento(it.origen_id).catch(() => null); return { titulo: `Cobro de cuenta corriente, recibo #${it.origen_id}`, lineas: lineasFactura({ origen: 'cobro', monto: +it.monto, plan: mv?.plan }, null) }; }
     if (it.origen === 'venta') { const d = await store.venta(it.origen_id); return { titulo: `Venta #${d.numero ?? it.origen_id}`, lineas: lineasFactura({ origen: 'venta', monto: +it.monto }, d) }; }
     const d = await store.orden(it.origen_id); return { titulo: `Service #${d.numero ?? it.origen_id}`, lineas: lineasFactura({ origen: 'service', monto: +it.monto, recargo_entrega: d.recargo_entrega }, d) };
@@ -2761,7 +2779,7 @@ async function imprimirFacturaArca(compId, emisores) {
   const razon = e.razon_social || e.nombre;
   const docRec = c.receptor_doc_tipo === 99 ? '' : `<b>${TIPOS_DOC_ARCA[c.receptor_doc_tipo]}:</b> ${esc(c.receptor_doc_nro)}`;
   const domRec = c.receptor_domicilio || cli?.direccion || '';
-  const filas = partes.map(p => `${partes.length > 1 ? `<tr><td></td><td colspan="7"><b>${esc(p.titulo)}</b></td></tr>` : ''}${p.lineas.map(l => `<tr><td></td><td>${esc(l.desc)}</td>
+  const filas = partes.map(p => `${p.lineas.map(l => `<tr><td></td><td>${esc(l.desc)}</td>
       <td class="num">${n2(l.cant)}</td><td style="padding-left:2mm;font-size:7.5pt">unidades</td><td class="num">${n2(l.precio)}</td><td>0,00</td><td class="num">0,00</td><td class="num">${n2(l.sub)}</td></tr>`).join('')}`).join('');
   const copia = tipo => `<div class="fa">
     <div class="caja" style="text-align:center;font-size:14pt;font-weight:bold;padding:1.5mm 0;border-bottom:0">${tipo}</div>

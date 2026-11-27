@@ -258,6 +258,16 @@ export function leerConsulta(xml: string) {
     : { existe: false, resultado: null, cae: null, vto: null, total: 0, errores: msgs(xml, 'Errors', 'Err') };
 }
 
+// Detalle impreso de un comprobante (lo que se ve y edita al emitir). Se guarda solo si es coherente:
+// hasta 60 líneas, cada texto de 1 a 200 letras y la suma de las líneas igual al importe que se factura.
+export function detalleValido(d: unknown, monto: number) {
+  if (!Array.isArray(d) || !d.length || d.length > 60) return null;
+  const lineas = d.map((l: any) => ({ desc: String(l?.desc ?? '').trim().slice(0, 200), cant: Number(l?.cant), precio: Number(l?.precio), sub: Number(l?.sub) }));
+  if (lineas.some(l => !l.desc || !Number.isFinite(l.cant) || !Number.isFinite(l.precio) || !Number.isFinite(l.sub))) return null;
+  const suma = lineas.reduce((s, l) => s + l.sub, 0);
+  return Math.abs(suma - monto) < 0.011 ? lineas : null;
+}
+
 const TABLAS = { venta: 'ventas', service: 'ordenes_servicio', cobro: 'cc_movimientos' } as const;
 // Marca lo cubierto por el comprobante como facturado (con su número): así Facturas y todo lo anterior sigue funcionando igual.
 // Solo las facturas REALES: una de prueba (homologación) no tiene validez fiscal, así que la venta/service/cobro sigue pendiente de facturar.
@@ -317,7 +327,7 @@ export async function emitirFactura(admin: any, emisor: any, cred: any, cuerpo: 
   // 2) Qué se factura: los montos salen de la base, no de lo que mande la pantalla
   const pedidos: any[] = Array.isArray(cuerpo.items) ? cuerpo.items : [];
   if (!pedidos.length || pedidos.length > 100) falla('Elegí qué comprobantes se facturan.');
-  const clavesVistas = new Set<string>(); const items: { origen: keyof typeof TABLAS; id: number; monto: number; cliente_id: number | null }[] = [];
+  const clavesVistas = new Set<string>(); const items: { origen: keyof typeof TABLAS; id: number; monto: number; cliente_id: number | null; detalle: any }[] = [];
   for (const p of pedidos) {
     const origen = String(p?.origen) as keyof typeof TABLAS, id = Number(p?.id);
     if (!(origen in TABLAS) || !Number.isInteger(id) || id <= 0) falla('Hay un comprobante que no se reconoce.');
@@ -337,7 +347,7 @@ export async function emitirFactura(admin: any, emisor: any, cred: any, cuerpo: 
     }
     monto = Math.round(monto * 100) / 100;
     if (!(monto > 0)) falla(`${origen === 'venta' ? 'La venta' : 'El service'} #${id} no tiene un importe para facturar.`);
-    items.push({ origen, id, monto, cliente_id: r.cliente_id ?? null });
+    items.push({ origen, id, monto, cliente_id: r.cliente_id ?? null, detalle: detalleValido(p.detalle, monto) });
   }
   if (new Set(items.map(i => i.cliente_id ?? 0)).size > 1) falla('Solo se pueden juntar en una factura comprobantes del mismo cliente.');
   // ya facturado con ARCA (por si la pantalla estaba desactualizada). Solo cuentan las del mismo entorno: las de prueba no
@@ -378,7 +388,7 @@ export async function emitirFactura(admin: any, emisor: any, cred: any, cuerpo: 
   const { data: fila, error: errIns } = await admin.from('comprobantes_arca').insert({ emisor_id: emisor.id, entorno, tipo_cbte: FACTURA_C, pto_venta: pto, numero, estado: 'pendiente', fecha_cbte: fecha,
     concepto, receptor_doc_tipo: docTipo, receptor_doc_nro: docNro, receptor_nombre: nombre, receptor_cond_iva: condIva, receptor_domicilio: domicilio, condicion_venta: condVenta, cliente_id: items[0].cliente_id, imp_total: total, clave }).select().single();
   if (errIns) { if (errIns.code === '23505') falla('Hay otra factura emitiéndose en este momento. Esperá unos segundos y probá de nuevo.'); throw errIns; }
-  const { error: errItems } = await admin.from('comprobante_items').insert(items.map(i => ({ comprobante_id: fila.id, origen: i.origen, origen_id: i.id, monto: i.monto })));
+  const { error: errItems } = await admin.from('comprobante_items').insert(items.map(i => ({ comprobante_id: fila.id, origen: i.origen, origen_id: i.id, monto: i.monto, detalle: i.detalle })));
   if (errItems) { await admin.from('comprobantes_arca').delete().eq('id', fila.id); throw errItems; }
 
   // 7) Pedido de CAE

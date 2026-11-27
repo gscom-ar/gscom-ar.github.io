@@ -16,6 +16,7 @@ export const AYUDA = [
 <p>Lo último que se agregó o cambió en GScom, de lo más nuevo a lo más viejo.</p>
 <h3>Noviembre 2026</h3>
 <ul>
+  <li><b>Detalle de la factura editable:</b> al emitir en ARCA se ve el detalle de cada venta o service y se puede cambiar el texto de cada línea antes de emitir.</li>
   <li><b>Facturación electrónica con ARCA:</b> desde <a href="#/ayuda/facturas">Facturas</a> se emite la Factura C de cada emisor, con el mismo formato que la de ARCA (original, duplicado y triplicado, con QR y CAE). Ver <a href="#/ayuda/arca">Configurar la facturación con ARCA</a>.</li>
   <li><b>Datos del cliente desde ARCA:</b> al emitir, GScom consulta el CUIT y completa la razón social, la condición frente al IVA y el domicilio.</li>
   <li><b>Facturas de prueba:</b> las emitidas en el entorno de pruebas no marcan nada como facturado.</li>
@@ -146,7 +147,7 @@ export const AYUDA = [
 </ul>
 <h3>Al emitir en ARCA</h3>
 <ol>
-  <li>Elegí quién factura (el emisor) y qué comprobantes entran.</li>
+  <li>Elegí quién factura (el emisor) y qué comprobantes entran. Debajo de cada uno se ve su detalle (los productos o trabajos): podés cambiar el texto de cada línea, que es lo que sale impreso en la factura. Los importes no cambian.</li>
   <li>GScom consulta el CUIT del cliente en ARCA y completa la razón social, la condición frente al IVA y el domicilio. Revisalos antes de emitir.</li>
   <li>Elegí la condición de venta (Contado, Cuenta Corriente, etc.) y emití.</li>
   <li>Imprimí la factura: sale en ORIGINAL, DUPLICADO y TRIPLICADO, como la de ARCA. Para solo el original, en la impresión elegí la página 1.</li>
