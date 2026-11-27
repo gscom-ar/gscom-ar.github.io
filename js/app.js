@@ -2681,6 +2681,7 @@ function emitirArcaModal(items, clientes, emisores, emisoresTodos, onDone) {
       nota.innerHTML = (p.nombre ? `<span style="color:var(--ok)">✓ Según ARCA:</span> <b>${esc(p.nombre)}</b>` : '<span style="color:var(--bad)">ARCA no devolvió el nombre de este CUIT</span>')
         + `${cond ? ` · ${esc(cond)}` : ' · <span class="muted">condición frente al IVA no informada: revisala</span>'}${p.estado && p.estado !== 'ACTIVO' ? ` · <b style="color:var(--bad)">CUIT ${esc(p.estado)}</b>` : ''}`
         + (p.falta_a13 ? `<div style="color:var(--bad)">${esc(p.falta_a13)}</div>` : '')
+        + (emisorElegido().entorno !== 'produccion' ? '<div style="color:var(--bad)">Entorno de pruebas: el padrón de pruebas de ARCA puede devolver datos que no son los reales de ese CUIT. Revisalos (en el entorno real vienen los verdaderos).</div>' : '')
         + (p.domicilio ? `<div class="muted">Domicilio fiscal: ${esc(p.domicilio)}</div>` : '')
         + (antes && p.nombre && antes.toUpperCase() !== p.nombre.toUpperCase() ? `<div class="muted">En la ficha figuraba "${esc(antes)}": podés ponerlo en el domicilio si querés que aparezca.</div>` : '')
         + ((p.avisos || []).length ? `<div class="muted">Observaciones de ARCA sobre este CUIT (no impiden facturarle): ${esc(p.avisos.join(' · '))}</div>` : '');
