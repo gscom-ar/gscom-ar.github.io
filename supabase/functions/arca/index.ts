@@ -172,6 +172,8 @@ const aFchArca = (iso: string) => iso.replace(/-/g, '');
 const imp = (n: number) => (Math.round(n * 100) / 100).toFixed(2);
 export const numeroCompleto = (pto: number, nro: number) => `${String(pto).padStart(4, '0')}-${String(nro).padStart(8, '0')}`;
 const COND_IVA_RECEPTOR = [1, 4, 5, 6, 7, 15];   // RI, Exento, Consumidor final, Monotributo, No categorizado, No alcanzado
+// Condición de venta: solo se imprime en la factura (ARCA no la pide en el WebService). Las mismas opciones que en ARCA.
+export const CONDICIONES_VENTA = ['Contado', 'Cuenta Corriente', 'Tarjeta de Débito', 'Tarjeta de Crédito', 'Transferencia Bancaria', 'Otros medios de pago electrónico', 'Cheque', 'Otra'];
 const EN_CURSO_MS = 45_000;                        // pasado este tiempo, un comprobante "pendiente" se averigua con ARCA
 
 // Pedido de CAE para una factura C: el orden de los campos es el que exige el esquema de ARCA (WSDL de FECAESolicitar)
@@ -302,6 +304,8 @@ export async function emitirFactura(admin: any, emisor: any, cred: any, cuerpo: 
   else if (docTipo === 80 && !cuitValido(docNro)) falla('El CUIT del cliente no es válido.');
   else if (docTipo === 96 && !/^\d{6,9}$/.test(docNro)) falla('El DNI del cliente no es válido.');
   const nombre = String(r.nombre || '').trim().slice(0, 100) || (docTipo === 99 ? 'Consumidor Final' : '');
+  const domicilio = String(r.domicilio || '').trim().slice(0, 200);
+  const condVenta = CONDICIONES_VENTA.includes(String(cuerpo.condicion_venta)) ? String(cuerpo.condicion_venta) : 'Contado';
   const concepto = items.some(i => i.origen === 'service') ? 3 : 1;
   const fecha = hoyArg();
 
@@ -314,7 +318,7 @@ export async function emitirFactura(admin: any, emisor: any, cred: any, cuerpo: 
 
   // 6) Se anota "pendiente" ANTES de pedir el CAE (si se corta la conexión, después se averigua)
   const { data: fila, error: errIns } = await admin.from('comprobantes_arca').insert({ emisor_id: emisor.id, entorno, tipo_cbte: FACTURA_C, pto_venta: pto, numero, estado: 'pendiente', fecha_cbte: fecha,
-    concepto, receptor_doc_tipo: docTipo, receptor_doc_nro: docNro, receptor_nombre: nombre, receptor_cond_iva: condIva, cliente_id: items[0].cliente_id, imp_total: total, clave }).select().single();
+    concepto, receptor_doc_tipo: docTipo, receptor_doc_nro: docNro, receptor_nombre: nombre, receptor_cond_iva: condIva, receptor_domicilio: domicilio, condicion_venta: condVenta, cliente_id: items[0].cliente_id, imp_total: total, clave }).select().single();
   if (errIns) { if (errIns.code === '23505') falla('Hay otra factura emitiéndose en este momento. Esperá unos segundos y probá de nuevo.'); throw errIns; }
   const { error: errItems } = await admin.from('comprobante_items').insert(items.map(i => ({ comprobante_id: fila.id, origen: i.origen, origen_id: i.id, monto: i.monto })));
   if (errItems) { await admin.from('comprobantes_arca').delete().eq('id', fila.id); throw errItems; }
