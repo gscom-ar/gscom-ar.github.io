@@ -2678,10 +2678,12 @@ function emitirArcaModal(items, clientes, emisores, emisoresTodos, onDone) {
       if (p.cond_iva) $('#ae-cond', m.el).value = String(p.cond_iva);
       if (p.domicilio && !$('#ae-dom', m.el).value.trim()) $('#ae-dom', m.el).value = p.domicilio;
       const cond = COND_RECEPTOR.find(([k]) => k === p.cond_iva)?.[1];
-      nota.innerHTML = `<span style="color:var(--ok)">✓ Según ARCA:</span> <b>${esc(p.nombre || 'sin nombre')}</b>${cond ? ` · ${esc(cond)}` : ' · <span class="muted">condición frente al IVA no informada: revisala</span>'}${p.estado && p.estado !== 'ACTIVO' ? ` · <b style="color:var(--bad)">CUIT ${esc(p.estado)}</b>` : ''}`
+      nota.innerHTML = (p.nombre ? `<span style="color:var(--ok)">✓ Según ARCA:</span> <b>${esc(p.nombre)}</b>` : '<span style="color:var(--bad)">ARCA no devolvió el nombre de este CUIT</span>')
+        + `${cond ? ` · ${esc(cond)}` : ' · <span class="muted">condición frente al IVA no informada: revisala</span>'}${p.estado && p.estado !== 'ACTIVO' ? ` · <b style="color:var(--bad)">CUIT ${esc(p.estado)}</b>` : ''}`
+        + (p.falta_a13 ? `<div style="color:var(--bad)">${esc(p.falta_a13)}</div>` : '')
         + (p.domicilio ? `<div class="muted">Domicilio fiscal: ${esc(p.domicilio)}</div>` : '')
         + (antes && p.nombre && antes.toUpperCase() !== p.nombre.toUpperCase() ? `<div class="muted">En la ficha figuraba "${esc(antes)}": podés ponerlo en el domicilio si querés que aparezca.</div>` : '')
-        + ((p.avisos || []).length ? `<div class="muted">ARCA avisa: ${esc(p.avisos.join(' · '))}</div>` : '');
+        + ((p.avisos || []).length ? `<div class="muted">Observaciones de ARCA sobre este CUIT (no impiden facturarle): ${esc(p.avisos.join(' · '))}</div>` : '');
     } catch (e) {
       consultado = '';
       nota.innerHTML = `<span style="color:var(--bad)">${esc(e.message)}</span>`;

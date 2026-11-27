@@ -31,12 +31,15 @@ const falla = (m: string): never => { throw new ErrorUsuario(m); };
 // ---------- Direcciones de ARCA (siguen siendo *.afip.gov.ar) ----------
 export const URLS = {
   homologacion: { wsaa: 'https://wsaahomo.afip.gov.ar/ws/services/LoginCms', wsfe: 'https://wswhomo.afip.gov.ar/wsfev1/service.asmx',
-    padron: 'https://awshomo.afip.gov.ar/sr-padron/webservices/personaServiceA5' },
+    padron: 'https://awshomo.afip.gov.ar/sr-padron/webservices/personaServiceA5', padronA13: 'https://awshomo.afip.gov.ar/sr-padron/webservices/personaServiceA13' },
   produccion: { wsaa: 'https://wsaa.afip.gov.ar/ws/services/LoginCms', wsfe: 'https://servicios1.afip.gov.ar/wsfev1/service.asmx',
-    padron: 'https://aws.afip.gov.ar/sr-padron/webservices/personaServiceA5' },
+    padron: 'https://aws.afip.gov.ar/sr-padron/webservices/personaServiceA5', padronA13: 'https://aws.afip.gov.ar/sr-padron/webservices/personaServiceA13' },
 } as const;
 // Servicio de ARCA para consultar el padrón (constancia de inscripción): razón social, domicilio fiscal e impuestos de un CUIT
 export const SERVICIO_PADRON = 'ws_sr_constancia_inscripcion';
+// Padrón A13 (solo datos de identificación: nombre y domicilios). Se usa cuando la constancia tiene observaciones
+// y el servicio anterior devuelve solo los avisos, sin el nombre.
+export const SERVICIO_PADRON_A13 = 'ws_sr_padron_a13';
 export type Entorno = keyof typeof URLS;
 
 // ---------- Utilidades ----------
@@ -124,6 +127,9 @@ export function leerLoginCms(respuesta: string) {
   return { token, sign, vence: vence ? new Date(vence) : new Date(Date.now() + 11 * 3600_000) };
 }
 export function mensajeWsaa(msg: string, entorno: Entorno = 'produccion', servicio = 'wsfe') {
+  if (servicio === SERVICIO_PADRON_A13 && /notAuthorized|no autorizado|computador fiscal/i.test(msg)) return entorno === 'homologacion'
+    ? 'Para traer el nombre de este CUIT falta autorizar el servicio "ws_sr_padron_a13" (WSASS → Crear autorización a servicio, con el alias gscom-homo).'
+    : 'Para traer el nombre de este CUIT falta autorizar el servicio "ws_sr_padron_a13" (Administrador de Relaciones → Nueva relación → Consulta a Padrón Alcance 13, con el alias gscom-prod).';
   if (servicio === SERVICIO_PADRON && /notAuthorized|no autorizado|computador fiscal/i.test(msg)) return entorno === 'homologacion'
     ? 'El certificado de pruebas todavía no está autorizado para consultar el padrón. En ARCA, servicio "WSASS - Autogestión Certificados Homologación" → Crear autorización a servicio: elegí el alias del certificado (gscom-homo), tu CUIT y el servicio "ws_sr_constancia_inscripcion".'
     : 'El certificado todavía no está autorizado para consultar el padrón. En ARCA, Administrador de Relaciones de Clave Fiscal → Nueva relación: elegí el servicio "Consulta de Constancia de Inscripción" (ws_sr_constancia_inscripcion) y, como representante (Computador Fiscal), el alias del certificado (gscom-prod).';
@@ -194,6 +200,27 @@ export function leerPadron(xml: string) {
   const condIva = mono ? 6 : impuestos.includes(30) ? 1 : impuestos.includes(32) ? 4 : null;
   const avisos = todas(errC ?? '', 'error').map(e => desescXml(e).trim()).filter(Boolean);
   return { nombre, domicilio, cond_iva: condIva, estado: txt(gen, 'estadoClave'), avisos };
+}
+
+export const sobrePadronA13 = (a: { token: string; sign: string; cuit: string }, idPersona: string) =>
+  `<?xml version="1.0" encoding="UTF-8"?><soapenv:Envelope xmlns:soapenv="http://schemas.xmlsoap.org/soap/envelope/" xmlns:a13="http://a13.soap.ws.server.puc.sr/"><soapenv:Header/><soapenv:Body>` +
+  `<a13:getPersona><token>${escXml(a.token)}</token><sign>${escXml(a.sign)}</sign><cuitRepresentada>${a.cuit}</cuitRepresentada><idPersona>${idPersona}</idPersona></a13:getPersona></soapenv:Body></soapenv:Envelope>`;
+// A13: nombre (razón social o apellido y nombre) y domicilio (el fiscal, o el primero que tenga)
+export function leerPadronA13(xml: string) {
+  const f = etiqueta(xml, 'faultstring');
+  if (f) return { error: desescXml(f) };
+  const p = etiqueta(xml, 'persona');
+  if (!p) return { error: 'ARCA no devolvió datos para ese CUIT.' };
+  const txt = (b: string | null, tag: string) => { const v = b ? etiqueta(b, tag) : null; return v == null ? '' : desescXml(v).trim(); };
+  // los campos propios de la persona (sin mirar adentro de los domicilios ni de otras listas)
+  let plano = p;
+  for (const t of ['domicilio', 'actividad', 'telefono', 'email', 'dependencia', 'claveInactivaAsociada'])
+    plano = plano.replace(new RegExp(`<(?:\\w+:)?${t}[ >][\\s\\S]*?</(?:\\w+:)?${t}>`, 'g'), '');
+  const nombre = txt(plano, 'razonSocial') || [txt(plano, 'apellido'), txt(plano, 'nombre')].filter(Boolean).join(' ');
+  const doms = todas(p, 'domicilio');
+  const dom = doms.find(d => /FISCAL/i.test(txt(d, 'tipoDomicilio'))) ?? doms[0] ?? null;
+  const domicilio = dom ? [txt(dom, 'direccion'), [txt(dom, 'localidad'), txt(dom, 'descripcionProvincia')].filter(Boolean).join(', ')].filter(Boolean).join(' - ') : '';
+  return { nombre, domicilio, estado: txt(plano, 'estadoClave') };
 }
 
 // ---------- Emisión de comprobantes (Factura C) ----------
@@ -452,6 +479,18 @@ export async function manejar(req: Request) {
       const tk = await ticketDe(admin, emisorId, entorno, cred, SERVICIO_PADRON);
       const r = leerPadron(await postXml(URLS[entorno].padron, sobrePadron({ ...tk, cuit }, id), ''));
       if ('error' in r) falla(/no existe/i.test(r.error!) ? 'ARCA no tiene registrado ese CUIT.' : `ARCA respondió: ${r.error}`);
+      // Constancia con observaciones: vino sin nombre. Se busca en el padrón A13 (nombre y domicilio).
+      if (!r.nombre) {
+        try {
+          const tk13 = await ticketDe(admin, emisorId, entorno, cred, SERVICIO_PADRON_A13);
+          const r13 = leerPadronA13(await postXml(URLS[entorno].padronA13, sobrePadronA13({ ...tk13, cuit }, id), ''));
+          if ('error' in r13) r.avisos.push(`No se pudo traer el nombre: ${r13.error}`);
+          else { r.nombre = r13.nombre; r.domicilio = r.domicilio || r13.domicilio; r.estado = r.estado || r13.estado; }
+        } catch (e) {
+          if (!(e instanceof ErrorUsuario)) throw e;
+          return json({ ok: true, cuit: id, ...r, falta_a13: e.message });
+        }
+      }
       return json({ ok: true, cuit: id, ...r });
     }
 
