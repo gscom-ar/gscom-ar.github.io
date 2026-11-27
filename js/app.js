@@ -2857,9 +2857,9 @@ ROUTES.facturas = async ({ q }) => {
       <td class="nowrap">${fdate(x.fechaRef)}<div class="small muted">${daysSince(x.fechaRef) === 0 ? 'hoy' : `hace ${daysSince(x.fechaRef)} d`}</div></td>
       <td>${enGrupo ? '<span class="muted">↳</span>' : esc(nombreDe(x.cliente_id))}</td><td class="num nowrap">${money(x.monto)}</td><td>${cobro(x)}</td>
       <td>${pillFactura(x)}${x.cancelada ? ` <span class="pill red">${x.origen === 'cobro' ? 'Cobro anulado' : x.origen === 'venta' ? 'Anulada' : 'Entrega anulada'}${x.facturacion === 'emitida' ? ': falta nota de crédito' : ''}</span>` : ''}</td>
-      <td class="right nowrap">${x.facturacion === 'pendiente' && !x.cancelada
-        ? `${puedeArca ? `<button class="btn sm primary" data-arca="${x.clave}">Emitir en ARCA</button> ` : ''}<button class="btn sm ${puedeArca ? '' : 'ok'}" data-emitir="${x.clave}">Marcar emitida</button>`
-        : x.arca ? `<button class="btn sm" data-imprimir="${x.clave}">Imprimir</button>` : `<button class="btn sm" data-fact="${x.clave}">Cambiar</button>`}</td></tr>`;
+      <td class="right"><div class="fact-acc">${x.facturacion === 'pendiente' && !x.cancelada
+        ? `${puedeArca ? `<button class="btn sm primary" data-arca="${x.clave}">Emitir en ARCA</button>` : ''}<button class="btn sm ${puedeArca ? '' : 'ok'}" data-emitir="${x.clave}">Marcar emitida</button>`
+        : x.arca ? `<button class="btn sm" data-imprimir="${x.clave}">Imprimir</button>` : `<button class="btn sm" data-fact="${x.clave}">Cambiar</button>`}</div></td></tr>`;
     // Agrupado: una fila por cliente (en el orden en que aparece su primer comprobante); los que tienen uno solo quedan como fila común
     const grupos = [];
     if (agrupar) l.forEach(x => { const k = String(x.cliente_id ?? 0); let g = grupos.find(y => y.k === k); if (!g) grupos.push(g = { k, items: [] }); g.items.push(x); });
@@ -2873,7 +2873,7 @@ ROUTES.facturas = async ({ q }) => {
         <td><b>${esc(nombreDe(it[0].cliente_id))}</b></td><td class="num nowrap"><b>${money(total)}</b></td>
         <td>${cc > 0.009 ? `<span class="pill amber">Cuenta corriente ${money(cc)}</span>` : ''}${total - cc > 0.009 ? `${cc > 0.009 ? '<br>' : ''}<span class="small">Cobrado ${money(total - cc)}</span>` : ''}</td>
         <td>${pend.length ? `<span class="pill amber">${pend.length} pendiente${pend.length > 1 ? 's' : ''}</span>` : ''} ${emit ? `<span class="pill green">${emit} emitida${emit > 1 ? 's' : ''}</span>` : ''}</td>
-        <td class="right nowrap"><button class="btn sm" data-ver-grupo="${g.k}">${abierto ? 'Ocultar ▴' : 'Ver detalle ▾'}</button> ${pend.length ? `<button class="btn sm" data-pdf-grupo="${g.k}" title="Detalle de los pendientes de este cliente para armar la factura">PDF</button> ` : ''}${puedeArca && pend.length ? `<button class="btn sm primary" data-arca-grupo="${g.k}" title="Una sola factura para todos los pendientes de este cliente">Emitir en ARCA (${pend.length})</button> ` : ''}${pend.length > 1 ? `<button class="btn sm ${puedeArca ? '' : 'ok'}" data-emitir-grupo="${g.k}" title="Una sola factura para todos los pendientes de este cliente">Marcar emitidas (${pend.length})</button>` : ''}</td></tr>`;
+        <td class="right"><div class="fact-acc"><button class="btn sm" data-ver-grupo="${g.k}">${abierto ? 'Ocultar ▴' : 'Ver detalle ▾'}</button>${pend.length ? `<button class="btn sm" data-pdf-grupo="${g.k}" title="Detalle de los pendientes de este cliente para armar la factura">PDF</button>` : ''}${puedeArca && pend.length ? `<button class="btn sm primary" data-arca-grupo="${g.k}" title="Una sola factura para todos los pendientes de este cliente">Emitir en ARCA (${pend.length})</button>` : ''}${pend.length > 1 ? `<button class="btn sm ${puedeArca ? '' : 'ok'}" data-emitir-grupo="${g.k}" title="Una sola factura para todos los pendientes de este cliente">Marcar emitidas (${pend.length})</button>` : ''}</div></td></tr>`;
     };
     $('#rows').innerHTML = (agrupar ? grupos.map(g => g.items.length > 1 ? filaGrupo(g) + g.items.map((x, k) => fila(x, true, k === g.items.length - 1)).join('') : fila(g.items[0])).join('') : l.map(x => fila(x)).join(''))
       || `<tr><td colspan="7" class="empty">${filtro === 'pendiente' ? 'No hay nada con la factura pendiente de emitir.' : 'No hay nada en este estado.'}</td></tr>`;

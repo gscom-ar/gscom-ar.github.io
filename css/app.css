@@ -323,3 +323,7 @@ a.chip { text-decoration: none; color: inherit; }
 .aviso.no { border-left-color: var(--bad); }
 .aviso .x { position: absolute; top: .4rem; right: .6rem; font-size: 1.2rem; }
 @keyframes entra { from { transform: translateX(30px); opacity: 0; } to { transform: none; opacity: 1; } }
+
+/* Facturas: los botones de cada fila bajan de renglón en vez de salirse de la tabla */
+.fact-acc { display: flex; flex-wrap: wrap; gap: .35rem; justify-content: flex-end; }
+.fact-acc .btn { white-space: nowrap; }
