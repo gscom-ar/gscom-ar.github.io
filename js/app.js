@@ -2726,7 +2726,8 @@ ROUTES.facturas = async ({ q }) => {
     ...recargos.map(m => ({ ...m, origen: 'cobro', numero: m.id, clave: `c${m.id}`, fechaRef: m.fecha, monto: m.monto_factura, cancelada: !!m.anulado })),
   ].sort((a, b) => String(b.fechaRef).localeCompare(String(a.fechaRef)));
   // Facturas ya emitidas con ARCA (para imprimirlas) y emisores con los que se puede emitir
-  const arcaDe = new Map(compItems.map(i => [`${i.origen === 'venta' ? 'v' : i.origen === 'service' ? 's' : 'c'}${i.origen_id}`, i.comprobante]));
+  // solo las facturas reales: una de prueba no factura nada (lo cubierto sigue pendiente)
+  const arcaDe = new Map(compItems.filter(i => i.comprobante?.entorno === 'produccion').map(i => [`${i.origen === 'venta' ? 'v' : i.origen === 'service' ? 's' : 'c'}${i.origen_id}`, i.comprobante]));
   facturables.forEach(x => { x.arca = arcaDe.get(x.clave) || null; });
   const emisoresArca = emisores.filter(e => e.activo && e.pto_venta), puedeArca = emisoresArca.length > 0;
   const anticipos = await store.anticiposDeOrdenes(facturables.filter(x => x.origen === 'service').map(x => x.id)).catch(() => []);

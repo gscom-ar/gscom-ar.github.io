@@ -199,8 +199,10 @@ export function leerConsulta(xml: string) {
 }
 
 const TABLAS = { venta: 'ventas', service: 'ordenes_servicio', cobro: 'cc_movimientos' } as const;
-// Marca lo cubierto por el comprobante como facturado (con su número): así Facturas y todo lo anterior sigue funcionando igual
-async function marcarEmitido(admin: any, compId: number, pto: number, nro: number) {
+// Marca lo cubierto por el comprobante como facturado (con su número): así Facturas y todo lo anterior sigue funcionando igual.
+// Solo las facturas REALES: una de prueba (homologación) no tiene validez fiscal, así que la venta/service/cobro sigue pendiente de facturar.
+async function marcarEmitido(admin: any, compId: number, pto: number, nro: number, entorno: Entorno) {
+  if (entorno !== 'produccion') return;
   const { data: items } = await admin.from('comprobante_items').select('origen, origen_id').eq('comprobante_id', compId);
   const f = { facturacion: 'emitida', factura_nro: numeroCompleto(pto, nro), factura_fecha: new Date().toISOString() };
   for (const it of items ?? []) await admin.from(TABLAS[it.origen as keyof typeof TABLAS]).update(f).eq('id', it.origen_id);
@@ -216,7 +218,7 @@ async function resolverPendiente(admin: any, emisor: any, cred: any, row: any) {
   const ahora = new Date().toISOString();
   if (c.existe && c.resultado !== 'R' && Math.abs(c.total - +row.imp_total) < 0.005) {
     const { data } = await admin.from('comprobantes_arca').update({ estado: 'emitido', cae: c.cae, cae_vto: c.vto, error: null, actualizado: ahora }).eq('id', row.id).eq('estado', 'pendiente').select().maybeSingle();
-    await marcarEmitido(admin, row.id, row.pto_venta, row.numero);
+    await marcarEmitido(admin, row.id, row.pto_venta, row.numero, entorno);
     return data ?? { ...row, estado: 'emitido', cae: c.cae, cae_vto: c.vto };
   }
   // ARCA no tiene ese número: no se emitió
@@ -278,9 +280,11 @@ export async function emitirFactura(admin: any, emisor: any, cred: any, cuerpo: 
     items.push({ origen, id, monto, cliente_id: r.cliente_id ?? null });
   }
   if (new Set(items.map(i => i.cliente_id ?? 0)).size > 1) falla('Solo se pueden juntar en una factura comprobantes del mismo cliente.');
-  // ya facturado con ARCA (por si la pantalla estaba desactualizada)
-  const { data: yaFact } = await admin.from('comprobante_items').select('origen, origen_id, comprobantes_arca!inner(estado, tipo_cbte)')
-    .in('origen_id', items.map(i => i.id)).in('comprobantes_arca.estado', ['pendiente', 'emitido']).eq('comprobantes_arca.tipo_cbte', FACTURA_C);
+  // ya facturado con ARCA (por si la pantalla estaba desactualizada). Solo cuentan las del mismo entorno: las de prueba no
+  // impiden la factura real. En pruebas se puede repetir la misma venta; solo se frena si hay una en curso.
+  const { data: yaFact } = await admin.from('comprobante_items').select('origen, origen_id, comprobantes_arca!inner(estado, tipo_cbte, entorno)')
+    .in('origen_id', items.map(i => i.id)).in('comprobantes_arca.estado', entorno === 'produccion' ? ['pendiente', 'emitido'] : ['pendiente'])
+    .eq('comprobantes_arca.tipo_cbte', FACTURA_C).eq('comprobantes_arca.entorno', entorno);
   const dup = (yaFact ?? []).find((y: any) => items.some(i => i.origen === y.origen && i.id === y.origen_id));
   if (dup) {
     const que = `${dup.origen === 'venta' ? 'La venta' : dup.origen === 'service' ? 'El service' : 'El cobro'} #${dup.origen_id}`;
@@ -328,7 +332,7 @@ export async function emitirFactura(admin: any, emisor: any, cred: any, cuerpo: 
   const ahora = new Date().toISOString();
   if (c.resultado === 'A' && c.cae) {
     const { data: ok } = await admin.from('comprobantes_arca').update({ estado: 'emitido', cae: c.cae, cae_vto: c.vto, resultado: { observaciones: c.observaciones }, actualizado: ahora }).eq('id', fila.id).select().single();
-    await marcarEmitido(admin, fila.id, pto, numero);
+    await marcarEmitido(admin, fila.id, pto, numero, entorno);
     return { ...publico(ok), observaciones: c.observaciones };
   }
   const motivo = [...c.errores, ...c.observaciones].join(' · ');
