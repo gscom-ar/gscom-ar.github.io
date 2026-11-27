@@ -1,0 +1,253 @@
+// =====================================================================
+// GScom — Ayuda: temas que se ven en la pantalla Ayuda (#/ayuda) y desde el botón "?" de arriba.
+// Cada tema: id (su dirección, #/ayuda/<id>), titulo, pantalla (la ruta de la app a la que ayuda: el "?"
+// de esa pantalla abre este tema), grupo (para ordenarlos) y html (el contenido; texto fijo, sin datos).
+// SE ACTUALIZA junto con la app: cada cambio que se note al usarla suma o corrige su tema y, si vale
+// la pena avisarlo, una línea en "Novedades" (arriba de todo, la más nueva primero).
+// =====================================================================
+
+export const AYUDA_ACTUALIZADA = '2026-11-27';
+
+export const AYUDA = [
+  // ------------------------------------------------------------------ General
+  {
+    id: 'novedades', titulo: 'Novedades', grupo: 'General', pantalla: null,
+    html: `
+<p>Lo último que se agregó o cambió en GScom, de lo más nuevo a lo más viejo.</p>
+<h3>Noviembre 2026</h3>
+<ul>
+  <li><b>Facturación electrónica con ARCA:</b> desde <a href="#/ayuda/facturas">Facturas</a> se emite la Factura C de cada emisor, con el mismo formato que la de ARCA (original, duplicado y triplicado, con QR y CAE). Ver <a href="#/ayuda/arca">Configurar la facturación con ARCA</a>.</li>
+  <li><b>Datos del cliente desde ARCA:</b> al emitir, GScom consulta el CUIT y completa la razón social, la condición frente al IVA y el domicilio.</li>
+  <li><b>Facturas de prueba:</b> las emitidas en el entorno de pruebas no marcan nada como facturado.</li>
+  <li><b>Estado de cuenta:</b> PDF y WhatsApp con lo que debe el cliente, concepto por concepto (desde el <a href="#/ayuda/fichero">Fichero</a>).</li>
+  <li><b>Recargo por medio de pago:</b> planes por tarjeta, banco y cuotas (ver <a href="#/ayuda/ajustes">Ajustes</a>).</li>
+  <li><b>Nueva dirección:</b> GScom ahora está en <b>gscom-ar.github.io</b>. La dirección vieja redirige sola.</li>
+</ul>`,
+  },
+  {
+    id: 'inicio', titulo: 'Cómo moverse en GScom', grupo: 'General', pantalla: 'inicio',
+    html: `
+<p>Las pestañas de arriba llevan a cada parte de la app. <b>Inicio</b> muestra el resumen del día.</p>
+<ul>
+  <li><b>Vender:</b> ventas de mostrador.</li>
+  <li><b>Service:</b> reparaciones y equipos nuevos (armado, instalación), con seguimiento para el cliente.</li>
+  <li><b>Productos:</b> catálogo, precios y stock.</li>
+  <li><b>Compras</b> y <b>Pedidos:</b> lo que entra de los proveedores y lo que se les pide.</li>
+  <li><b>Encargos:</b> productos que el cliente encarga o reserva, con o sin anticipo.</li>
+  <li><b>Clientes</b> y <b>Proveedores:</b> fichas de contacto.</li>
+  <li><b>Fichero:</b> cuentas corrientes (lo que deben los clientes).</li>
+  <li><b>Facturas:</b> qué falta facturar y emisión en ARCA.</li>
+  <li><b>Caja:</b> movimientos de plata del día y cierre.</li>
+  <li><b>Reportes</b>, <b>Tienda</b> (la tienda online) y <b>Ajustes</b>.</li>
+</ul>
+<p>El botón <b>?</b> de arriba a la derecha abre la ayuda de la pantalla en la que estás.</p>
+<h3>Sesión</h3>
+<ul>
+  <li>Se entra con email y contraseña. Si te la olvidaste, en la pantalla de ingreso tocá <b>¿Olvidaste tu contraseña?</b> y te llega un mail para elegir una nueva.</li>
+  <li>La sesión se cierra sola después de un tiempo sin uso. Ese tiempo se elige en cada computadora (Ajustes → Esta computadora).</li>
+  <li>Si se cierra en medio de una venta, la venta queda guardada y se recupera al volver a entrar.</li>
+</ul>`,
+  },
+
+  // ------------------------------------------------------------------ Día a día
+  {
+    id: 'vender', titulo: 'Vender', grupo: 'Día a día', pantalla: 'vender',
+    html: `
+<ol>
+  <li>Buscá el producto por nombre o código (o escaneá el código de barras) y agregalo. Para algo que no está cargado, usá <b>+ Ítem manual</b>.</li>
+  <li>Elegí el cliente si hace falta (es obligatorio para dejarlo en cuenta corriente o para facturar a su nombre).</li>
+  <li>Elegí la <b>forma de pago</b>. Se puede combinar más de una (por ejemplo, parte en efectivo y parte con tarjeta).</li>
+  <li>Confirmá. Al terminar podés <b>imprimir</b> el ticket: se abre la vista previa de impresión y elegís la impresora.</li>
+</ol>
+<h3>Para tener en cuenta</h3>
+<ul>
+  <li><b>Cuenta corriente:</b> la venta queda como deuda del cliente en el <a href="#/ayuda/fichero">Fichero</a> y no entra a la caja.</li>
+  <li><b>Recargo:</b> con débito, crédito o Mercado Pago se elige el plan (tarjeta, banco, cuotas) y el recargo se suma solo. El cliente ve el total.</li>
+  <li><b>Saldo a favor:</b> si el cliente tiene, se descuenta de lo que paga.</li>
+  <li><b>Encargos:</b> si el cliente viene a retirar un encargo o una reserva, se entrega desde <a href="#/ayuda/encargos">Encargos</a> y se le aplica el anticipo.</li>
+  <li><b>Facturación:</b> se indica si la venta se factura o no. Las que sí quedan en <a href="#/ayuda/facturas">Facturas</a>.</li>
+  <li>Una venta se puede <b>editar</b> o <b>anular</b> desde su detalle. Al anularla vuelve el stock y se registra el egreso en caja.</li>
+</ul>`,
+  },
+  {
+    id: 'service', titulo: 'Service técnico', grupo: 'Día a día', pantalla: 'service',
+    html: `
+<p>Hay dos tipos de orden: <b>+ Reparación</b> (un equipo que trae el cliente) y <b>+ Equipo nuevo</b> (armar una PC, instalar software o configurar un equipo).</p>
+<h3>El recorrido de una reparación</h3>
+<ol>
+  <li><b>Recibido:</b> se carga el cliente, el equipo y la falla. Se imprime el comprobante de ingreso con un <b>QR</b>: el cliente lo escanea y ve el estado de su equipo, sin usuario ni contraseña.</li>
+  <li><b>En diagnóstico</b> → <b>Presupuesto enviado:</b> el presupuesto se puede imprimir o mandar. El cliente puede responder desde el link de seguimiento.</li>
+  <li><b>En reparación</b>, <b>Esperando repuesto</b> o <b>Derivado a laboratorio</b>, según el caso.</li>
+  <li><b>Listo para retirar</b> (o <b>Sin reparación</b>).</li>
+  <li><b>Entregado:</b> se cobra (o se deja en cuenta corriente) y se descuentan los anticipos.</li>
+</ol>
+<p>Cada cambio de estado se ve en el seguimiento del cliente. El mensaje que escribas al cambiarlo también lo ve.</p>
+<ul>
+  <li>Una entrega se puede anular: la orden vuelve a "Listo para retirar", los repuestos vuelven al stock y se descuenta el cobro.</li>
+  <li>Los tickets de seguimiento que se imprimieron antes del cambio de dirección siguen funcionando.</li>
+</ul>`,
+  },
+  {
+    id: 'encargos', titulo: 'Encargos y reservas', grupo: 'Día a día', pantalla: 'encargos',
+    html: `
+<ul>
+  <li><b>Encargo:</b> un producto que hay que pedir al proveedor. <b>Reserva:</b> uno que está en stock y se aparta para el cliente.</li>
+  <li>Se crean con <b>+ Nuevo encargo / reserva</b>. Se puede cobrar un <b>anticipo</b>, que queda a favor del cliente hasta que lo retira.</li>
+  <li>Un pedido de varios productos se guarda como un encargo por producto (cada uno con su estado, por si llegan en distintos momentos).</li>
+  <li>Al <b>entregar</b>, se pueden entregar juntos varios productos del mismo pedido en una sola venta. El anticipo de cada uno se descuenta solo.</li>
+  <li>Si se anula la venta que entregó encargos, vuelven todos a "para retirar" y se libera su anticipo.</li>
+</ul>`,
+  },
+  {
+    id: 'caja', titulo: 'Caja', grupo: 'Día a día', pantalla: 'caja',
+    html: `
+<ul>
+  <li>Muestra la plata que entró y salió en el día elegido, por forma de pago. Las ventas, cobros y entregas de service entran solos.</li>
+  <li><b>+ Ingreso</b> y <b>− Egreso</b> son para movimientos que no vienen de una venta (por ejemplo, un pago a un proveedor en efectivo).</li>
+  <li><b>Cerrar caja</b> registra el cierre del día. Los últimos cierres quedan abajo.</li>
+  <li>Lo que se deja en cuenta corriente no entra a la caja: entra cuando el cliente paga.</li>
+</ul>`,
+  },
+
+  // ------------------------------------------------------------------ Clientes y cuentas
+  {
+    id: 'clientes', titulo: 'Clientes', grupo: 'Clientes y cuentas', pantalla: 'clientes',
+    html: `
+<ul>
+  <li><b>+ Nuevo cliente</b> crea la ficha: nombre, teléfono (para WhatsApp), CUIT o DNI, condición frente al IVA y dirección.</li>
+  <li>En la ficha se ven sus ventas, sus services y, si tiene cuenta corriente, el botón <b>Ver cuenta corriente</b>.</li>
+  <li>El CUIT, la condición frente al IVA y la dirección se usan al facturar. Si el cliente es una escuela pública, el CUIT suele ser del Ministerio: la razón social de la factura va a nombre del Ministerio y la escuela en el domicilio.</li>
+</ul>`,
+  },
+  {
+    id: 'fichero', titulo: 'Fichero (cuentas corrientes)', grupo: 'Clientes y cuentas', pantalla: 'fichero',
+    html: `
+<p>Lista de los clientes con cuenta corriente y lo que debe cada uno.</p>
+<h3>En la cuenta de un cliente</h3>
+<ul>
+  <li><b>Qué debe:</b> cada venta o service pendiente, con lo que ya pagó y lo que falta.</li>
+  <li><b>Cobrar:</b> se eligen los conceptos que paga y la forma de pago (con recargo si corresponde). Se puede imprimir el recibo.</li>
+  <li><b>🖨 Estado de cuenta:</b> un PDF con lo que debe, concepto por concepto, para imprimir o mandar.</li>
+  <li><b>Enviar por WhatsApp:</b> le manda el resumen de lo que debe (hace falta el teléfono en la ficha).</li>
+  <li><b>+ Cargar deuda:</b> una deuda que no viene de una venta (por ejemplo, un saldo anterior).</li>
+  <li><b>+ Saldo a favor:</b> plata que el cliente tiene a favor (una devolución, una nota de crédito). Se descuenta en su próxima compra.</li>
+</ul>
+<p>Los anticipos de encargos y de service figuran aparte y se descuentan al entregar.</p>`,
+  },
+  {
+    id: 'facturas', titulo: 'Facturas', grupo: 'Clientes y cuentas', pantalla: 'facturas',
+    html: `
+<p>Control de qué ventas, entregas de service y recargos de cobros hay que facturar.</p>
+<ul>
+  <li><b>Pendientes de emitir:</b> lo que todavía no se facturó. Con <b>Agrupar por cliente</b> se juntan los de un mismo cliente.</li>
+  <li><b>Emitir en ARCA:</b> emite la Factura C del emisor elegido y la deja marcada con su número. Se pueden juntar varios comprobantes del mismo cliente en una sola factura.</li>
+  <li><b>Marcar emitida:</b> para una factura que ya hiciste por otro lado (por ejemplo, en Comprobantes en línea de ARCA).</li>
+  <li><b>Detalle para facturar (PDF):</b> el detalle de los pendientes, para armar la factura a mano.</li>
+</ul>
+<h3>Al emitir en ARCA</h3>
+<ol>
+  <li>Elegí quién factura (el emisor) y qué comprobantes entran.</li>
+  <li>GScom consulta el CUIT del cliente en ARCA y completa la razón social, la condición frente al IVA y el domicilio. Revisalos antes de emitir.</li>
+  <li>Elegí la condición de venta (Contado, Cuenta Corriente, etc.) y emití.</li>
+  <li>Imprimí la factura: sale en ORIGINAL, DUPLICADO y TRIPLICADO, como la de ARCA. Para solo el original, en la impresión elegí la página 1.</li>
+</ol>
+<ul>
+  <li>Una factura emitida no se borra: se anula con una <b>nota de crédito</b>. Por ahora la nota de crédito se hace en <b>Comprobantes en línea</b> de ARCA.</li>
+  <li>Las facturas del <b>entorno de pruebas</b> no tienen validez fiscal y no marcan nada como facturado.</li>
+  <li>Si la venta "No se factura", su recargo tampoco.</li>
+</ul>`,
+  },
+  {
+    id: 'arca', titulo: 'Configurar la facturación con ARCA', grupo: 'Clientes y cuentas', pantalla: null,
+    html: `
+<p>Se hace una sola vez por emisor (por CUIT), con la clave fiscal del titular. Se configura en <b>Ajustes → Facturación electrónica</b>.</p>
+<ol>
+  <li><b>GScom:</b> creá el emisor con los datos como figuran en ARCA (razón social, domicilio, inicio de actividades, Ingresos Brutos), entorno <b>Real</b>, y tocá <b>Generar pedido de certificado</b> → <b>Descargar .csr</b>.</li>
+  <li><b>ARCA:</b> en <b>Administración de Certificados Digitales</b> (si no está en Mis servicios: Administrador de Relaciones → Adherir servicio → ARCA → Servicios Interactivos), tocá <b>Agregar alias</b> → <b>gscomapp</b>, subí el .csr y descargá el certificado (.crt).</li>
+  <li><b>GScom:</b> pegá el contenido del .crt y tocá <b>Guardar certificado</b>.</li>
+  <li><b>ARCA:</b> en <b>Administrador de Relaciones → Nueva relación → ARCA → WebServices</b>, creá tres relaciones, cada una con el Computador Fiscal <b>gscomapp</b>: <i>Facturación Electrónica</i>, <i>Consulta de constancia de inscripción</i> y <i>Servicio Consulta Padron A13</i>.</li>
+  <li><b>ARCA:</b> creá un punto de venta del tipo <b>RECE para aplicativo y web services</b> (Administración de puntos de venta y domicilios → A/B/M de puntos de venta → Agregar). El de Comprobantes en línea no sirve para GScom.</li>
+  <li><b>GScom:</b> tocá <b>Probar conexión</b> y elegí ese punto de venta.</li>
+</ol>
+<h3>Avisos frecuentes</h3>
+<ul>
+  <li><b>"No cuenta con Computadores Fiscales registrados":</b> falta crear el certificado (pasos 1 a 3).</li>
+  <li><b>"CUIT/CUIL/CDI Inválido":</b> se escribió el alias en el campo de CUIT. Hay que elegirlo en la lista de Computador Fiscal.</li>
+  <li><b>"No está autorizado para facturar / consultar el padrón":</b> falta la relación de ese servicio (paso 4).</li>
+  <li><b>"No tiene ningún punto de venta habilitado":</b> falta el punto de venta web services (paso 5).</li>
+</ul>
+<p>Cada CUIT tiene sus propios alias: todos los emisores pueden usar <b>gscomapp</b>.</p>`,
+  },
+
+  // ------------------------------------------------------------------ Mercadería
+  {
+    id: 'productos', titulo: 'Productos y stock', grupo: 'Mercadería', pantalla: 'productos',
+    html: `
+<ul>
+  <li>Lista de productos con precio y stock. Se buscan por nombre, marca o código.</li>
+  <li><b>Carga rápida de stock:</b> para contar o corregir el stock de muchos productos seguidos.</li>
+  <li><b>Catálogo Elit:</b> el catálogo del mayorista, con márgenes por categoría para pasar productos al catálogo propio.</li>
+  <li>Los productos marcados como servicio (mano de obra) no llevan stock.</li>
+</ul>`,
+  },
+  {
+    id: 'compras', titulo: 'Compras', grupo: 'Mercadería', pantalla: 'compras',
+    html: `
+<ul>
+  <li><b>Ingresar mercadería:</b> carga lo que llegó de un proveedor. Suma el stock y actualiza el costo.</li>
+  <li>La factura del proveedor se puede leer con una foto (desde el celular, escaneando el QR que muestra la PC) o con el PDF: GScom la lee y propone los productos para revisar.</li>
+  <li>Una compra se puede editar después.</li>
+</ul>`,
+  },
+  {
+    id: 'pedidos', titulo: 'Pedidos a proveedores', grupo: 'Mercadería', pantalla: 'pedidos',
+    html: `
+<ul>
+  <li><b>Armar pedido:</b> la lista de lo que hay que pedirle a un proveedor.</li>
+  <li>El pedido se imprime o se manda, y sigue su estado hasta que llega.</li>
+  <li>Cuando llega, se ingresa la mercadería desde <a href="#/ayuda/compras">Compras</a>.</li>
+</ul>`,
+  },
+  {
+    id: 'proveedores', titulo: 'Proveedores', grupo: 'Mercadería', pantalla: 'proveedores',
+    html: `<p><b>+ Nuevo proveedor</b> crea su ficha. Los proveedores se usan al ingresar compras y al armar pedidos.</p>`,
+  },
+
+  // ------------------------------------------------------------------ Negocio
+  {
+    id: 'reportes', titulo: 'Reportes', grupo: 'Negocio', pantalla: 'reportes',
+    html: `
+<ul>
+  <li>Ventas por forma de pago, productos más vendidos y ganancia bruta del período elegido (7, 30, 90 días o el último año).</li>
+  <li>La ganancia bruta no cuenta los recargos por medio de pago.</li>
+</ul>`,
+  },
+  {
+    id: 'tienda', titulo: 'Tienda online', grupo: 'Negocio', pantalla: 'tienda',
+    html: `
+<ul>
+  <li>Lo que ven los clientes en la tienda online: productos, fotos, descripciones y datos del negocio.</li>
+  <li><b>Compartir link / QR:</b> el link de la tienda y un QR para imprimir y poner en el mostrador.</li>
+  <li>Los clientes mandan <b>solicitudes</b> desde la tienda. Llegan con aviso y se confirman por WhatsApp.</li>
+  <li>La tienda no muestra costos ni datos internos.</li>
+</ul>`,
+  },
+  {
+    id: 'ajustes', titulo: 'Ajustes', grupo: 'Negocio', pantalla: 'ajustes',
+    html: `
+<ul>
+  <li><b>Datos del negocio:</b> nombre, dirección, teléfono, WhatsApp y horario (salen en los comprobantes, el seguimiento y la tienda).</li>
+  <li><b>Planes de pago (recargos):</b> por medio (crédito, débito, Mercado Pago), marca o banco y cuotas, con su porcentaje. Se puede marcar uno como predeterminado. Para una promoción que suma recargos (por ejemplo, un banco más las cuotas), se carga un plan con el porcentaje sumado.</li>
+  <li><b>Facturación electrónica (ARCA):</b> los emisores, su certificado y su punto de venta. Ver <a href="#/ayuda/arca">Configurar la facturación con ARCA</a>.</li>
+  <li><b>Usuarios:</b> quién puede entrar y con qué permisos.</li>
+  <li><b>Esta computadora:</b> tiempo sin uso para que se cierre la sesión en esta PC.</li>
+</ul>`,
+  },
+];
+
+// Para el botón "?": el tema de una pantalla (las pantallas que dependen de otra van a la de su padre)
+const PADRE = { elit: 'productos', inventario: 'productos' };
+export function temaDePantalla(ruta) {
+  const r = PADRE[ruta] || ruta;
+  return AYUDA.find(t => t.pantalla === r)?.id || null;
+}

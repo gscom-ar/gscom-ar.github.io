@@ -1,4 +1,5 @@
 import { store, ESTADOS, estadoInfo, tipoOrden, FORMAS_PAGO, FORMAS_COBRO, CUENTA_CORRIENTE, TIPOS_EQUIPO, CONDICIONES_IVA, resetDemo } from './store.js';
+import { AYUDA, AYUDA_ACTUALIZADA, temaDePantalla } from './ayuda.js';
 
 // =====================================================================
 // Utilidades
@@ -296,7 +297,10 @@ async function render() {
 }
 async function mostrarPantalla() {
   const r = parseHash();
-  if (soloTienda() && r.name !== 'tienda') { history.replaceState(null, '', '#/tienda'); r.name = 'tienda'; r.id = undefined; r.q = new URLSearchParams(); }
+  if (soloTienda() && r.name !== 'tienda' && r.name !== 'ayuda') { history.replaceState(null, '', '#/tienda'); r.name = 'tienda'; r.id = undefined; r.q = new URLSearchParams(); }
+  // el botón "?" de arriba abre la ayuda de esta pantalla (o el índice de la ayuda)
+  const ay = $('#ayuda-btn');
+  if (ay && r.name !== 'ayuda') ay.href = `#/ayuda${temaDePantalla(r.name) ? `/${temaDePantalla(r.name)}` : ''}`;
   // Si se sale de Vender a mitad de la edición de una venta, la edición se cancela:
   // así, al volver a Vender, nunca se guarda una venta nueva encima de una vieja.
   if (r.name !== 'vender' && cart.editId) {
@@ -5434,6 +5438,34 @@ function compartirTienda() {
     <div style="width:105mm;margin:12mm auto">${qrSVG(url)}</div><p style="font-size:11pt;color:#555">${esc(url)}</p></div>`, 'size: A4 portrait; margin: 10mm');
 }
 
+// ---------------------------------------------------------------------
+// Ayuda: índice de temas (con búsqueda) y el tema elegido. El contenido está en js/ayuda.js.
+// ---------------------------------------------------------------------
+ROUTES.ayuda = async ({ id, q }) => {
+  const temas = soloTienda() ? AYUDA.filter(t => t.pantalla === 'tienda') : AYUDA;
+  const tema = temas.find(t => t.id === id) || temas.find(t => t.id === 'inicio') || temas[0];
+  const texto = t => t.titulo + ' ' + t.html.replace(/<[^>]+>/g, ' ');
+  const grupos = [...new Set(temas.map(t => t.grupo))];
+  view().innerHTML = `
+  <div class="page-head"><div><h1>Ayuda</h1><div class="small muted">Actualizada al ${fdate(AYUDA_ACTUALIZADA)}</div></div></div>
+  <div class="ayuda-grid">
+    <div class="card card-pad ayuda-indice">
+      <input class="input" id="ay-buscar" placeholder="Buscar en la ayuda…" value="${esc(q.get('q') || '')}" style="margin-bottom:.8rem">
+      <div id="ay-lista"></div>
+    </div>
+    <div class="card card-pad ayuda-txt"><h2 style="margin-bottom:.8rem">${esc(tema.titulo)}</h2>${tema.html}</div>
+  </div>`;
+  const lista = () => {
+    const b = $('#ay-buscar').value;
+    const vis = temas.filter(t => matches(b, texto(t)));
+    $('#ay-lista').innerHTML = vis.length ? grupos.filter(g => vis.some(t => t.grupo === g)).map(g => `<div class="small muted" style="margin:.6rem 0 .2rem;text-transform:uppercase;letter-spacing:.04em">${esc(g)}</div>
+      ${vis.filter(t => t.grupo === g).map(t => `<a class="ayuda-link${t.id === tema.id ? ' activo' : ''}" href="#/ayuda/${t.id}${b ? `?q=${encodeURIComponent(b)}` : ''}">${esc(t.titulo)}</a>`).join('')}`).join('')
+      : '<p class="small muted">No hay temas con esas palabras.</p>';
+  };
+  $('#ay-buscar').oninput = lista;
+  lista();
+};
+
 ROUTES.ajustes = async () => {
   const n = await store.negocio();
   const angosto = store.modo !== 'demo';
@@ -5829,6 +5861,7 @@ async function iniciar() {
   if (parseHash().name === 'foto-factura') return paginaFotoFactura(parseHash().id);   // QR de la factura: sin sesión
   if (store.modo === 'demo') {
     $('#demo-badge').hidden = false;
+    if ($('#ayuda-btn')) $('#ayuda-btn').hidden = false;
     ROL = (await store.perfil()).rol;
   } else {
     let perfil = await store.perfil().catch(() => null);
@@ -5850,6 +5883,7 @@ async function iniciar() {
     }
     const u = $('#usuario');
     u.hidden = false; u.textContent = `${(perfil.nombre || perfil.email).split(' ')[0]} · Salir`;
+    if ($('#ayuda-btn')) $('#ayuda-btn').hidden = false;
     u.onclick = async () => { if (confirm('¿Cerrar sesión?')) { await store.logout(); location.reload(); } };
     ROL = perfil.rol || 'admin';
     usuarioSesion = perfil.email || '';
