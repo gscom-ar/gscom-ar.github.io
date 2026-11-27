@@ -166,7 +166,7 @@ export const AYUDA = [
   <li><b>ARCA:</b> en <b>Administración de Certificados Digitales</b> (si no está en Mis servicios: Administrador de Relaciones → Adherir servicio → ARCA → Servicios Interactivos), tocá <b>Agregar alias</b> → <b>gscomapp</b>, subí el .csr y descargá el certificado (.crt).</li>
   <li><b>GScom:</b> pegá el contenido del .crt y tocá <b>Guardar certificado</b>.</li>
   <li><b>ARCA:</b> en <b>Administrador de Relaciones → Nueva relación → ARCA → WebServices</b>, creá tres relaciones, cada una con el Computador Fiscal <b>gscomapp</b>: <i>Facturación Electrónica</i>, <i>Consulta de constancia de inscripción</i> y <i>Servicio Consulta Padron A13</i>.</li>
-  <li><b>ARCA:</b> creá un punto de venta del tipo <b>RECE para aplicativo y web services</b> (Administración de puntos de venta y domicilios → A/B/M de puntos de venta → Agregar). El de Comprobantes en línea no sirve para GScom.</li>
+  <li><b>ARCA:</b> creá un punto de venta con el sistema <b>Factura Electronica - Monotributo - Web Services</b> (Administración de puntos de venta y domicilios → A/B/M de puntos de venta → Agregar; Dominio Asociado vacío, el domicilio comercial y la actividad principal). El de Comprobantes en línea ("Factura en Linea - Monotributo") no sirve para GScom, y tampoco el CAEA, que es solo para contingencias.</li>
   <li><b>GScom:</b> tocá <b>Probar conexión</b> y elegí ese punto de venta.</li>
 </ol>
 <h3>Avisos frecuentes</h3>
