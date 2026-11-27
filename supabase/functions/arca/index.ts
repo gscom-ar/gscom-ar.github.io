@@ -128,16 +128,16 @@ export function leerLoginCms(respuesta: string) {
 }
 export function mensajeWsaa(msg: string, entorno: Entorno = 'produccion', servicio = 'wsfe') {
   if (servicio === SERVICIO_PADRON_A13 && /notAuthorized|no autorizado|computador fiscal/i.test(msg)) return entorno === 'homologacion'
-    ? 'Para traer el nombre de este CUIT falta autorizar el servicio "ws_sr_padron_a13" (WSASS → Crear autorización a servicio, con el alias gscom-homo).'
+    ? 'Para traer el nombre de este CUIT falta autorizar el servicio "ws_sr_padron_a13" (WSASS → Crear autorización a servicio, con el alias gscomapp).'
     : 'Para traer el nombre de este CUIT falta autorizar el servicio "ws_sr_padron_a13" (Administrador de Relaciones → Nueva relación → Consulta a Padrón Alcance 13, con el alias gscomapp).';
   if (servicio === SERVICIO_PADRON && /notAuthorized|no autorizado|computador fiscal/i.test(msg)) return entorno === 'homologacion'
-    ? 'El certificado de pruebas todavía no está autorizado para consultar el padrón. En ARCA, servicio "WSASS - Autogestión Certificados Homologación" → Crear autorización a servicio: elegí el alias del certificado (gscom-homo), tu CUIT y el servicio "ws_sr_constancia_inscripcion".'
+    ? 'El certificado de pruebas todavía no está autorizado para consultar el padrón. En ARCA, servicio "WSASS - Autogestión Certificados Homologación" → Crear autorización a servicio: elegí el alias del certificado (gscomapp), tu CUIT y el servicio "ws_sr_constancia_inscripcion".'
     : 'El certificado todavía no está autorizado para consultar el padrón. En ARCA, Administrador de Relaciones de Clave Fiscal → Nueva relación: elegí el servicio "Consulta de Constancia de Inscripción" (ws_sr_constancia_inscripcion) y, como representante (Computador Fiscal), el alias del certificado (gscomapp).';
   if (/alreadyAuthenticated/i.test(msg)) return 'ARCA indica que ya hay un acceso vigente para este certificado y no deja pedir otro hasta que venza (hasta 12 horas). Esperá un rato y probá de nuevo.';
   if (/cert\.untrusted|certificado.*no.*confi|untrusted|blacklist|bloqueado/i.test(msg)) return 'ARCA no reconoce el certificado. Revisá que lo hayas generado en el entorno correcto (el de pruebas o el real) y que sea el que devolvió ARCA.';
   if (/notAuthorized|no autorizado|computador fiscal/i.test(msg)) return entorno === 'homologacion'
     // en el entorno de pruebas la autorización se da en el mismo servicio donde se creó el certificado (WSASS), no en el Administrador de Relaciones
-    ? 'El certificado de pruebas todavía no está autorizado para facturar. En ARCA, entrá al servicio "WSASS - Autogestión Certificados Homologación" → Crear autorización a servicio: elegí el alias del certificado (gscom-homo), tu CUIT y el servicio "wsfe - Facturación Electrónica".'
+    ? 'El certificado de pruebas todavía no está autorizado para facturar. En ARCA, entrá al servicio "WSASS - Autogestión Certificados Homologación" → Crear autorización a servicio: elegí el alias del certificado (gscomapp), tu CUIT y el servicio "wsfe - Facturación Electrónica".'
     : 'El certificado todavía no está autorizado para facturar. En ARCA, Administrador de Relaciones de Clave Fiscal → Nueva relación: elegí el servicio "Facturación Electrónica" (WSFE) y, como representante (Computador Fiscal), el alias del certificado (gscomapp).';
   if (/expired|vencid/i.test(msg)) return 'El certificado está vencido.';
   return `ARCA rechazó el acceso: ${msg}`;
@@ -435,7 +435,7 @@ export async function manejar(req: Request) {
     if (cuerpo.accion === 'generar_csr') {
       if (!cuitValido(cuit)) falla('Primero cargá y guardá un CUIT válido.');
       if (cred?.certificado && !cuerpo.forzar) falla('Ya hay un certificado cargado en este entorno. Si generás un pedido nuevo, el actual deja de servir.');
-      const alias = entorno === 'produccion' ? 'gscomapp' : 'gscom-homo';   // en producción, sin guiones (el alias de Administración de Certificados Digitales)
+      const alias = 'gscomapp';   // el mismo nombre en pruebas y en producción, sin guiones (el alias del certificado en ARCA)
       const { clavePem, csrPem } = await generarClaveYCsr(cuit, emisor.razon_social || emisor.nombre || '', alias);
       await quitarTicket();
       const { error } = await admin.from('arca_credenciales').upsert({ emisor_id: emisorId, entorno, clave_privada: clavePem, csr: csrPem, certificado: null, actualizado: new Date().toISOString() });
