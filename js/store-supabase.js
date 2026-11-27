@@ -371,6 +371,16 @@ export const store = {
     return id ? q(sb.from('planes_pago').update(fila).eq('id', id)) : q(sb.from('planes_pago').insert(fila));
   },
   async borrarPlanPago(id) { await q(sb.from('planes_pago').delete().eq('id', id)); },
+  // Facturación electrónica con ARCA: la clave privada y el certificado los maneja solo la función "arca" de Supabase
+  async arca(accion, extra = {}) {
+    const { data, error } = await sb.functions.invoke('arca', { body: { accion, ...extra } });
+    if (error) {
+      let msg = error.message;
+      try { msg = (await error.context.json()).error || msg; } catch { /* sin detalle */ }
+      throw new Error(/Failed to send|fetch/i.test(msg) ? 'No se pudo conectar con la función "arca" (¿está publicada en Supabase?)' : msg);
+    }
+    return data;
+  },
   async usoIA() { return q(sb.from('uso_ia').select('*').order('fecha', { ascending: false }).limit(500)); },
   // Factura desde el celular: la PC crea el pedido (token del QR), el celular sube las fotos y lo marca "subido"
   async crearPedidoCelular() { return (await q(sb.from('factura_celular').insert({}).select().single())).token; },

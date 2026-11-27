@@ -735,6 +735,7 @@ export const store = {
     }
     save();
   },
+  async arca() { throw new Error('La facturación con ARCA no está disponible en el modo demostración'); },
   async leerFactura(rutas) {
     const ps = db.productos.filter(p => !p.es_servicio && p.activo !== false);
     const conCodigo = ps.find(p => p.codigo_barras && !/^200/.test(p.codigo_barras)) || ps[0], otro = ps.find(p => p !== conCodigo) || ps[0];
