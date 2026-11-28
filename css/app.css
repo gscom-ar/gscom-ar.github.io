@@ -411,3 +411,10 @@ a.chip { text-decoration: none; color: inherit; }
 .dos-col > .col > .card:last-child { flex: 1; }
 .dos-col > .col > .card:first-child, .split > .col > .card:first-child { margin-top: 0 !important; }
 @media (max-width: 960px) { .dos-col { grid-template-columns: minmax(0, 1fr); } }
+
+/* Celular: nada más ancho que la pantalla. Las tablas sin encabezado (no pasan a tarjetas) se deslizan dentro de su tarjeta */
+@media (max-width: 600px) {
+  #view .card table.tbl:not(.apilada) { display: block; overflow-x: auto; }
+  #view .card { min-width: 0; max-width: 100%; }
+  #view .card select.input { max-width: 100%; }
+}

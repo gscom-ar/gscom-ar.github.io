@@ -232,7 +232,7 @@ function parseHash() {
 // Celular: los listados se ven como tarjetas (CSS .tbl.apilada). Cada celda toma la etiqueta de su columna
 // y su contenido se envuelve en .cel para que quede "ETIQUETA  valor". Se reaplica cuando cambia la pantalla.
 function etiquetarTablas() {
-  $$('#view .card.tbl-wrap > table.tbl, .modal-bg table.tbl').forEach(t => {
+  $$('#view .card.tbl-wrap > table.tbl, #view .card table.tbl, .modal-bg table.tbl').forEach(t => {
     const ths = [...t.querySelectorAll('thead th')];
     if (!ths.length) return;
     t.classList.add('apilada');
@@ -261,10 +261,14 @@ function menusMovil() {
   $$('#view .chips').forEach(ch => {
     const chips = [...ch.querySelectorAll(':scope > .chip')];
     let sel = ch.previousElementSibling?.classList.contains('chips-sel') ? ch.previousElementSibling : null;
-    if (chips.length <= 4) { sel?.remove(); ch.classList.remove('con-sel'); return; }
+    const quitar = () => { sel?.remove(); ch.classList.remove('con-sel'); };
+    if (chips.length < 2 || !window.matchMedia('(max-width: 600px)').matches) return quitar();
     const etiqueta = c => { const n = c.querySelector('.count')?.textContent.trim(); const t = [...c.childNodes].filter(x => !(x.classList && x.classList.contains('count'))).map(x => x.textContent).join('').replace(/\s+/g, ' ').trim(); return n ? `${t} (${n})` : t; };
     const firma = chips.map(c => etiqueta(c) + (c.classList.contains('active') ? '*' : '')).join('|');
     if (sel && sel.dataset.firma === firma) return;
+    // se mide con los chips a la vista: si entran todos, quedan como están
+    ch.classList.remove('con-sel');
+    if (ch.scrollWidth <= ch.clientWidth + 2) return quitar();
     if (!sel) {
       sel = document.createElement('select'); sel.className = 'input chips-sel'; ch.before(sel);
       sel.onchange = () => ch.querySelectorAll(':scope > .chip')[+sel.value]?.click();
