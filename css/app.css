@@ -397,3 +397,8 @@ a.chip { text-decoration: none; color: inherit; }
 /* Varias tarjetas (Ajustes, configuración de la tienda): en dos columnas si hay lugar */
 .cols-tarjetas { columns: 2 30rem; column-gap: 1rem; }
 .cols-tarjetas > * { break-inside: avoid; margin-top: 0 !important; margin-bottom: 1rem; }
+
+/* Productos: el título arriba y todos los botones en un renglón (más compactos) */
+.page-head.barra-acciones { gap: .7rem; }
+.page-head.barra-acciones .actions { gap: .4rem; }
+.page-head.barra-acciones .actions .btn { padding: .45rem .75rem; }

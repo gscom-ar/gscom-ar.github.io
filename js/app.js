@@ -956,7 +956,7 @@ ROUTES.productos = async ({ q }) => {
   const provName = id => proveedores.find(p => p.id === id)?.nombre || '';
   const aRevisar = p => (p.descripcion || '').startsWith('⚠');
   view().innerHTML = `
-  <div class="page-head"><h1>Productos y stock <span class="muted small">(${productos.length})</span></h1><div class="actions">
+  <div class="page-head apilada barra-acciones"><h1>Productos y stock <span class="muted small">(${productos.length})</span></h1><div class="actions">
     <button class="btn primary" id="nuevo">+ Nuevo producto</button><a class="btn" href="#/inventario">Carga rápida de stock</a><a class="btn" href="#/elit" title="Catálogo del mayorista Elit">Catálogo Elit</a><a class="btn" href="tienda.html" target="_blank" rel="noopener">Ver tienda ↗</a>
     <button class="btn" id="pub-sel" hidden>Publicar en tienda</button><button class="btn" id="ocu-sel" hidden>Ocultar de tienda</button>
     <button class="btn danger" id="del-sel" hidden>Eliminar seleccionados</button>
@@ -5622,19 +5622,12 @@ ROUTES.ajustes = async () => {
       <p class="small" style="margin-bottom:.8rem">La app está funcionando con <b>datos de ejemplo guardados solo en este navegador</b>. Podés cargar, vender y probar todo libremente: nada se envía a ningún lado.</p>
       <p class="small muted" style="margin-bottom:1rem">Cuando conectemos Supabase, los datos pasan a guardarse en la base real y quedan disponibles desde cualquier computadora o celular.</p>
       <button class="btn danger" id="reset">Restablecer datos de ejemplo</button></div>` : ''}
-  </div>
-  <div class="card card-pad" style="margin-top:1rem"><h2>Planes de pago (recargos)</h2>
-    <p class="small muted" style="margin-bottom:.8rem">Recargo por pagar con débito, crédito o Mercado Pago, según la marca/banco y las cuotas. Al vender, cobrar una cuenta o entregar un service, elegís el plan y se calcula solo. El cliente ve solo el total.</p>
-    <div id="planes" class="small muted">Cargando…</div></div>
   ${store.modo !== 'demo' ? `<div class="card card-pad" style="margin-top:1rem"><h2>Usuarios</h2>
     <p class="small muted" style="margin-bottom:.8rem"><b>Administrador</b>: todo el sistema. <b>Tienda</b>: solo la pestaña Tienda (fotos, descripciones, destacados, aviso y textos); no ve costos, caja, clientes ni cuentas.</p>
     <div id="usuarios" class="small muted">Cargando…</div></div>
   <div class="card card-pad" style="margin-top:1rem"><h2>Lectura de facturas con IA</h2>
     <p class="small muted" style="margin-bottom:.6rem">Compras → Ingresar mercadería → "Cargar desde factura". Costo estimado de cada lectura; el detalle real está en la consola de Anthropic.</p>
     <div id="uso-ia" class="small muted">Cargando…</div></div>
-  <div class="card card-pad" style="margin-top:1rem"><h2>Facturación electrónica (ARCA)</h2>
-    <p class="small muted" style="margin-bottom:.8rem">Para emitir facturas con CAE sin salir de GScom. Cargá a cada persona o negocio que factura (cada CUIT, con su certificado y su punto de venta): al emitir, elegís quién factura. Primero se prueba en el entorno de pruebas de ARCA (no tiene validez fiscal) y recién después se pasa al real.</p>
-    <div id="arca" class="small muted">Cargando…</div></div>
   <div class="card card-pad" style="margin-top:1rem"><h2>Esta computadora</h2>
     <p class="small muted" style="margin-bottom:.8rem">Se guarda solo en este navegador: cada PC puede tener su propio tiempo (por ejemplo, 1 hora en el local y "Nunca" en tu casa).</p>
     <div class="field" style="max-width:320px"><label>Cerrar la sesión tras un tiempo sin uso</label><select class="input" id="inactividad">
@@ -5645,6 +5638,13 @@ ROUTES.ajustes = async () => {
     <div class="row"><div class="field"><label>Ir a la pantalla (a su primer campo)</label><button class="btn" type="button" id="atajo-pantalla" style="width:100%"></button></div>
       <div class="field"><label>Volver al menú</label><button class="btn" type="button" id="atajo-menu" style="width:100%"></button></div></div>
     <button class="btn sm" type="button" id="atajos-fabrica">Volver a los de fábrica (Ctrl + → y Ctrl + ←)</button></div>` : ''}
+  </div>
+  <div class="card card-pad" style="margin-top:1rem"><h2>Planes de pago (recargos)</h2>
+    <p class="small muted" style="margin-bottom:.8rem">Recargo por pagar con débito, crédito o Mercado Pago, según la marca/banco y las cuotas. Al vender, cobrar una cuenta o entregar un service, elegís el plan y se calcula solo. El cliente ve solo el total.</p>
+    <div id="planes" class="small muted">Cargando…</div></div>
+  ${store.modo !== 'demo' ? `  <div class="card card-pad" style="margin-top:1rem"><h2>Facturación electrónica (ARCA)</h2>
+    <p class="small muted" style="margin-bottom:.8rem">Para emitir facturas con CAE sin salir de GScom. Cargá a cada persona o negocio que factura (cada CUIT, con su certificado y su punto de venta): al emitir, elegís quién factura. Primero se prueba en el entorno de pruebas de ARCA (no tiene validez fiscal) y recién después se pasa al real.</p>
+    <div id="arca" class="small muted">Cargando…</div></div>` : ''}
   </div>`;
   if ($('#usuarios')) pintarUsuarios();
   if ($('#arca')) pintarArca();
