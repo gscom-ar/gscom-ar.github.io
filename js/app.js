@@ -321,6 +321,7 @@ async function mostrarPantalla() {
   view().innerHTML = '<div class="empty">Cargando…</div>';
   await Promise.race([conAvisoDeError(() => fn(r)), new Promise(ok => setTimeout(ok, 10000))]);
   window.scrollTo(0, 0);
+  devolverFocoAlMenu();
   if (!soloTienda()) actualizarContador();
 }
 
@@ -956,13 +957,13 @@ ROUTES.productos = async ({ q }) => {
   const aRevisar = p => (p.descripcion || '').startsWith('⚠');
   view().innerHTML = `
   <div class="page-head"><h1>Productos y stock <span class="muted small">(${productos.length})</span></h1><div class="actions">
-    <a class="btn" href="#/inventario">Carga rápida de stock</a><a class="btn" href="#/elit" title="Catálogo del mayorista Elit">Catálogo Elit</a><a class="btn" href="tienda.html" target="_blank" rel="noopener">Ver tienda ↗</a>
+    <button class="btn primary" id="nuevo">+ Nuevo producto</button><a class="btn" href="#/inventario">Carga rápida de stock</a><a class="btn" href="#/elit" title="Catálogo del mayorista Elit">Catálogo Elit</a><a class="btn" href="tienda.html" target="_blank" rel="noopener">Ver tienda ↗</a>
     <button class="btn" id="pub-sel" hidden>Publicar en tienda</button><button class="btn" id="ocu-sel" hidden>Ocultar de tienda</button>
     <button class="btn danger" id="del-sel" hidden>Eliminar seleccionados</button>
     ${puedeDeshacer ? `<button class="btn" id="deshacer-precios" title="${esc(ultimoAjuste.detalle)} · ${fdatetime(ultimoAjuste.fecha)}">↶ Deshacer último cambio</button>` : ''}
     <button class="btn" id="precios" title="Actualizar precios o asignar márgenes en bloque">Precios y márgenes <span id="nsel3"></span></button>
     <button class="btn" id="pedido">Armar pedido <span id="nsel2"></span></button>
-    <button class="btn" id="esc-codigos" title="Cargar el código de barras de fábrica a los productos que tienen código interno">Escanear los códigos</button><button class="btn" id="etiquetas">Imprimir etiquetas <span id="nsel"></span></button><button class="btn primary" id="nuevo">+ Nuevo producto</button></div></div>
+    <button class="btn" id="esc-codigos" title="Cargar el código de barras de fábrica a los productos que tienen código interno">Escanear los códigos</button><button class="btn" id="etiquetas">Imprimir etiquetas <span id="nsel"></span></button></div></div>
   <div class="card card-pad" style="margin-bottom:1rem"><div class="row" style="align-items:center">
     <div class="search" style="flex:3"><input class="input" id="buscar" placeholder="Buscar por nombre, marca, proveedor o código (también podés escanear)"></div>
     <select class="input" id="prov" style="flex:1"><option value="">Todos los proveedores</option>${proveedores.map(p => `<option value="${p.id}">${esc(p.nombre)}</option>`).join('')}</select></div></div>
@@ -5526,7 +5527,7 @@ function tiendaConfig({ config: c, categorias, productos }) {
   const cuenta = id => productos.filter(p => p.categoria_id === id && p.publicado).length;
   const area = (name, label, ph, filas = 3, max = 1000) => `<div class="field"><label>${label}</label><textarea class="input" name="${name}" rows="${filas}" maxlength="${max}" placeholder="${esc(ph)}">${esc(c[name])}</textarea></div>`;
   const campo = (name, label, ph) => `<div class="field"><label>${label}</label><input class="input" name="${name}" maxlength="200" value="${esc(c[name])}" placeholder="${esc(ph)}"></div>`;
-  $('#tienda-cuerpo').innerHTML = `<div style="max-width:820px">
+  $('#tienda-cuerpo').innerHTML = `<div class="cols-tarjetas">
     <div class="card card-pad" style="margin-bottom:1rem"><h2>Aviso</h2><p class="small muted" style="margin-bottom:.8rem">Una franja arriba de todo en la tienda. Dejalo vacío para no mostrar nada.</p>
       <div class="field"><input class="input" name="aviso" maxlength="300" value="${esc(c.aviso)}" placeholder="ej: El lunes 12 cerramos por feriado · Envíos sin cargo en la ciudad"></div>
       <div class="row" style="align-items:center"><div class="field" style="flex:0 0 180px"><label>Color</label><select class="input" name="aviso_color">${Object.entries(COLOR_AVISO).map(([k, [l]]) => `<option value="${k}" ${c.aviso_color === k ? 'selected' : ''}>${l}</option>`).join('')}</select></div>
@@ -5602,9 +5603,9 @@ ROUTES.ajustes = async () => {
   const n = await store.negocio();
   const angosto = store.modo !== 'demo';
   view().innerHTML = `
-  <div ${angosto ? 'style="max-width:760px;margin:0 auto"' : ''}>
+  <div ${angosto ? 'style="max-width:1200px;margin:0 auto"' : ''}>
   <div class="page-head"><h1>Ajustes</h1></div>
-  <div ${angosto ? '' : 'class="split"'}>
+  <div class="${angosto ? 'cols-tarjetas' : 'split'}">
     <div class="card card-pad"><h2>Datos del negocio</h2><p class="small muted" style="margin-bottom:1rem">Aparecen en los comprobantes y en la página de seguimiento que ve el cliente.</p>
       <div class="field"><label>Nombre</label><input class="input" name="nombre" value="${esc(n.nombre)}"></div>
       <div class="row"><div class="field"><label>Dirección</label><input class="input" name="direccion" value="${esc(n.direccion)}"></div>
@@ -5638,7 +5639,12 @@ ROUTES.ajustes = async () => {
     <p class="small muted" style="margin-bottom:.8rem">Se guarda solo en este navegador: cada PC puede tener su propio tiempo (por ejemplo, 1 hora en el local y "Nunca" en tu casa).</p>
     <div class="field" style="max-width:320px"><label>Cerrar la sesión tras un tiempo sin uso</label><select class="input" id="inactividad">
       ${INACTIVIDAD_OPC.map(([v, l]) => `<option value="${v}" ${v === minutosInactividad() ? 'selected' : ''}>${l}</option>`).join('')}</select></div>
-    <p class="small muted">Un minuto antes avisa. Si estabas cargando una venta, se recupera al volver a entrar.</p></div>` : ''}
+    <p class="small muted">Un minuto antes avisa. Si estabas cargando una venta, se recupera al volver a entrar.</p>
+    <h3 style="margin:1.1rem 0 .4rem">Teclado</h3>
+    <p class="small muted" style="margin-bottom:.6rem">Con el foco en el menú, <b>↑ ↓</b> recorren las secciones (y las van mostrando) y <b>Enter</b> abre la elegida. Tocá un atajo para cambiarlo y apretá la combinación nueva.</p>
+    <div class="row"><div class="field"><label>Ir a la pantalla (a su primer campo)</label><button class="btn" type="button" id="atajo-pantalla" style="width:100%"></button></div>
+      <div class="field"><label>Volver al menú</label><button class="btn" type="button" id="atajo-menu" style="width:100%"></button></div></div>
+    <button class="btn sm" type="button" id="atajos-fabrica">Volver a los de fábrica (Ctrl + → y Ctrl + ←)</button></div>` : ''}
   </div>`;
   if ($('#usuarios')) pintarUsuarios();
   if ($('#arca')) pintarArca();
@@ -5649,6 +5655,25 @@ ROUTES.ajustes = async () => {
     $('#uso-ia').innerHTML = l.length ? `<table class="tbl small"><tbody><tr><td>Este mes</td><td class="num">${delMes.length} lectura(s)</td><td class="num">${usd(delMes)}</td></tr>
       <tr><td>Total</td><td class="num">${l.length} lectura(s)</td><td class="num">${usd(l)}</td></tr></tbody></table>` : 'Todavía no se leyó ninguna factura.';
   }).catch(() => { $('#uso-ia').textContent = 'No se pudo consultar (¿falta ejecutar el SQL 52?).'; });
+  if ($('#atajo-menu')) {
+    const pintarAtajos = () => { const a = atajos(); $('#atajo-pantalla').textContent = textoAtajo(a.pantalla); $('#atajo-menu').textContent = textoAtajo(a.menu); };
+    const guardarAtajos = a => { try { localStorage.setItem('gscom_atajos', JSON.stringify(a)); } catch { return toast('Este navegador no deja guardar los atajos', true); } pintarAtajos(); };
+    ['pantalla', 'menu'].forEach(cual => $(`#atajo-${cual}`).onclick = ev => {
+      const b = ev.currentTarget; b.textContent = 'Apretá la combinación… (Esc cancela)';
+      const tomar = e => {
+        if (['Control', 'Alt', 'Shift', 'Meta'].includes(e.key)) return;   // esperando la tecla de verdad
+        e.preventDefault(); e.stopPropagation(); document.removeEventListener('keydown', tomar, true);
+        if (e.key === 'Escape') return pintarAtajos();
+        if (!e.ctrlKey && !e.altKey) { toast('El atajo tiene que llevar Ctrl o Alt (si no, se dispararía al escribir)', true); return pintarAtajos(); }
+        const nuevo = { ctrl: e.ctrlKey, alt: e.altKey, shift: e.shiftKey, key: e.key }, a = atajos(), otro = cual === 'menu' ? 'pantalla' : 'menu';
+        if (esAtajo(e, a[otro])) { toast('Esa combinación ya es el otro atajo', true); return pintarAtajos(); }
+        guardarAtajos({ ...a, [cual]: nuevo }); toast(`Atajo guardado: ${textoAtajo(nuevo)}`);
+      };
+      document.addEventListener('keydown', tomar, true);
+    });
+    $('#atajos-fabrica').onclick = () => { guardarAtajos(ATAJOS_FABRICA); toast('Atajos de fábrica'); };
+    pintarAtajos();
+  }
   if ($('#inactividad')) $('#inactividad').onchange = e => {
     try { localStorage.setItem(INACT_KEY, e.target.value); } catch {}
     marcarActividad(true);
@@ -5982,6 +6007,56 @@ const pintarNav = () => {
   // cambiar de sección reemplaza la entrada del historial (en el celular, "atrás" no recorre todas las secciones abiertas)
   $$('nav.tabs a').forEach(a => a.onclick = e => { if (e.ctrlKey || e.metaKey || e.shiftKey || e.button) return; e.preventDefault(); if (location.hash !== a.getAttribute('href')) location.replace(a.getAttribute('href')); else render(); });
 };
+// ---------------------------------------------------------------------
+// Teclado (como en Kioscos y Almacenes): con el foco en el menú, ↑ ↓ recorren las secciones y las van mostrando, Inicio y
+// Fin van a la primera y la última, Enter abre. Un atajo lleva a la pantalla abierta (a su primer campo) y otro vuelve al
+// menú. Los dos atajos se cambian en Ajustes → Esta computadora (cada PC los suyos); de fábrica, Ctrl + → y Ctrl + ←.
+// ---------------------------------------------------------------------
+const ATAJOS_FABRICA = { pantalla: { ctrl: true, alt: false, shift: false, key: 'ArrowRight' }, menu: { ctrl: true, alt: false, shift: false, key: 'ArrowLeft' } };
+function atajos() { try { return { ...ATAJOS_FABRICA, ...JSON.parse(localStorage.getItem('gscom_atajos') || '{}') }; } catch { return ATAJOS_FABRICA; } }
+const NOMBRE_TECLA = { ArrowLeft: '←', ArrowRight: '→', ArrowUp: '↑', ArrowDown: '↓', ' ': 'Espacio', Escape: 'Esc', Enter: 'Enter', Tab: 'Tab' };
+const textoAtajo = a => [a.ctrl && 'Ctrl', a.alt && 'Alt', a.shift && 'Mayús', NOMBRE_TECLA[a.key] || (a.key.length === 1 ? a.key.toUpperCase() : a.key)].filter(Boolean).join(' + ');
+const esAtajo = (e, a) => !!a && e.key === a.key && e.ctrlKey === !!a.ctrl && e.altKey === !!a.alt && e.shiftKey === !!a.shift && !e.metaKey;
+const conMenu = () => $('nav.tabs') && !$('nav.tabs').hidden;
+const linksMenu = () => $$('nav.tabs a');
+// el foco a la pantalla abierta: a su primer campo; si no tiene, a su primer botón o enlace
+function enfocarPantalla() {
+  abrirMenu(false);
+  const visible = el => el.offsetParent !== null && !el.disabled;
+  const destino = $$('input:not([type=hidden]):not([type=checkbox]):not([type=radio]), select, textarea', view()).find(visible)
+    || $$('button, a[href], summary', view()).find(visible);
+  if (destino) return destino.focus();
+  view().tabIndex = -1; view().focus();
+}
+function irAlMenu() {
+  if (window.matchMedia('(max-width: 900px)').matches) abrirMenu(true);
+  ($('nav.tabs a.active') || linksMenu()[0])?.focus();
+}
+let quedarEnMenu = false, alPasar = null;
+document.addEventListener('keydown', e => {
+  if (!conMenu() || document.querySelector('.modal-bg')) return;
+  const a = atajos();
+  if (esAtajo(e, a.menu)) { e.preventDefault(); return irAlMenu(); }
+  if (esAtajo(e, a.pantalla)) { e.preventDefault(); return enfocarPantalla(); }
+  // flechas dentro del menú
+  const items = linksMenu(), k = items.indexOf(document.activeElement);
+  if (k < 0 || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
+  const ir = { ArrowDown: items[(k + 1) % items.length], ArrowUp: items[(k - 1 + items.length) % items.length], Home: items[0], End: items[items.length - 1] }[e.key];
+  if (!ir) return;
+  e.preventDefault(); ir.focus();
+  // la sección se muestra un instante después (si se pasa rápido no carga todas) y el foco sigue en el menú. En el celular no.
+  clearTimeout(alPasar);
+  if (window.matchMedia('(max-width: 900px)').matches || ir.getAttribute('href') === location.hash) return;
+  alPasar = setTimeout(() => { if (document.activeElement === ir) { quedarEnMenu = true; location.replace(ir.getAttribute('href')); } }, 250);
+}, true);
+// después de mostrar una sección elegida con las flechas, el foco vuelve al menú (aunque la pantalla se lo haya llevado)
+function devolverFocoAlMenu() {
+  if (!quedarEnMenu) return;
+  quedarEnMenu = false;
+  const volver = () => { if (!document.querySelector('.modal-bg')) $('nav.tabs a.active')?.focus(); };
+  volver(); setTimeout(volver, 150);
+}
+
 // Menú: en la PC se puede achicar a solo íconos (cada PC lo recuerda); en el celular se abre y cierra con el botón ☰
 function abrirMenu(abrir) {
   $('#barra')?.classList.toggle('abierto', abrir);

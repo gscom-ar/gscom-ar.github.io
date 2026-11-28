@@ -16,7 +16,7 @@ export const AYUDA = [
 <p>Lo último que se agregó o cambió en GScom, de lo más nuevo a lo más viejo.</p>
 <h3>Noviembre 2026</h3>
 <ul>
-  <li><b>Menú nuevo:</b> a la izquierda y agrupado, como en Kioscos y Almacenes (se puede achicar; en el celular, botón ☰). El Inicio ahora es "Hoy", con tarjetas.</li>
+  <li><b>Menú nuevo:</b> a la izquierda y agrupado, como en Kioscos y Almacenes (se puede achicar; en el celular, botón ☰). El Inicio ahora es "Hoy", con tarjetas. Atajos de teclado para ir y volver entre el menú y la pantalla (Ctrl + ← / Ctrl + →, configurables).</li>
   <li><b>Verificar en ARCA:</b> botón en cada factura emitida que consulta en ARCA si figura autorizada y coincide.</li>
   <li><b>Detalle de la factura editable:</b> al emitir en ARCA se puede cambiar la descripción, la cantidad y el precio de cada línea, quitar o agregar líneas y cambiar el total, aunque no coincida con lo cobrado.</li>
   <li><b>Facturación electrónica con ARCA:</b> desde <a href="#/ayuda/facturas">Facturas</a> se emite la Factura C de cada emisor, con el mismo formato que la de ARCA (original, duplicado y triplicado, con QR y CAE). Ver <a href="#/ayuda/arca">Configurar la facturación con ARCA</a>.</li>
@@ -43,6 +43,13 @@ export const AYUDA = [
   <li><b>Facturas:</b> qué falta facturar y emisión en ARCA.</li>
   <li><b>Caja:</b> movimientos de plata del día y cierre.</li>
   <li><b>Reportes</b>, <b>Tienda</b> (la tienda online) y <b>Ajustes</b>.</li>
+</ul>
+<h3>Con el teclado</h3>
+<ul>
+  <li><b>Ctrl + ←</b> lleva al menú, a la sección en la que estás.</li>
+  <li>En el menú, <b>↑ ↓</b> recorren las secciones y las van mostrando; <b>Inicio</b> y <b>Fin</b> van a la primera y la última; <b>Enter</b> abre la elegida.</li>
+  <li><b>Ctrl + →</b> lleva a la pantalla abierta, a su primer campo (en Vender, al buscador).</li>
+  <li>Los dos atajos se pueden cambiar en <b>Ajustes → Esta computadora → Teclado</b> (cada PC los suyos).</li>
 </ul>
 <p><b>? Ayuda</b>, abajo en el menú, abre la ayuda de la pantalla en la que estás. Debajo está tu usuario, para cerrar la sesión.</p>
 <h3>Sesión</h3>
@@ -246,7 +253,7 @@ export const AYUDA = [
   <li><b>Planes de pago (recargos):</b> por medio (crédito, débito, Mercado Pago), marca o banco y cuotas, con su porcentaje. Se puede marcar uno como predeterminado. Para una promoción que suma recargos (por ejemplo, un banco más las cuotas), se carga un plan con el porcentaje sumado.</li>
   <li><b>Facturación electrónica (ARCA):</b> los emisores, su certificado y su punto de venta. Ver <a href="#/ayuda/arca">Configurar la facturación con ARCA</a>.</li>
   <li><b>Usuarios:</b> quién puede entrar y con qué permisos.</li>
-  <li><b>Esta computadora:</b> tiempo sin uso para que se cierre la sesión en esta PC.</li>
+  <li><b>Esta computadora:</b> tiempo sin uso para que se cierre la sesión en esta PC, y los atajos de teclado para ir al menú y a la pantalla (de fábrica, Ctrl + ← y Ctrl + →).</li>
 </ul>`,
   },
 ];

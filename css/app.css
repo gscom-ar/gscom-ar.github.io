@@ -89,7 +89,7 @@ nav.tabs a.menu-vender.active { background: var(--accent); }
 .marco:has(#menu-nav[hidden]) .barra { width: auto; height: auto; flex-direction: row; padding: .5rem 1.25rem; }
 .marco:has(#menu-nav[hidden]) :is(.barra-colapsar, .menu-boton, .menu-usuario) { display: none !important; }
 
-main { max-width: 1280px; width: 100%; margin: 0 auto; padding: 1.5rem 1.25rem 4rem; min-width: 0; }
+main { max-width: 1640px; width: 100%; margin: 0 auto; padding: 1.5rem 1.25rem 4rem; min-width: 0; }
 .page-head { display: flex; align-items: center; justify-content: space-between; gap: 1rem; margin-bottom: 1.25rem; flex-wrap: wrap; }
 .page-head h1 { font-size: 1.45rem; font-weight: 600; }
 .page-head .actions { display: flex; gap: .5rem; flex-wrap: wrap; }
@@ -393,3 +393,7 @@ a.chip { text-decoration: none; color: inherit; }
 .c-tarjeta.violeta { --c-color: #6941c6; --c-fondo: #f4f3ff; }
 .c-tarjeta.gris { --c-color: #475467; --c-fondo: #f2f4f7; }
 @media (max-width: 560px) { .c-tarjetas { grid-template-columns: minmax(0, 1fr); } }
+
+/* Varias tarjetas (Ajustes, configuración de la tienda): en dos columnas si hay lugar */
+.cols-tarjetas { columns: 2 30rem; column-gap: 1rem; }
+.cols-tarjetas > * { break-inside: avoid; margin-top: 0 !important; margin-bottom: 1rem; }
