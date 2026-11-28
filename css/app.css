@@ -418,3 +418,11 @@ a.chip { text-decoration: none; color: inherit; }
   #view .card { min-width: 0; max-width: 100%; }
   #view .card select.input { max-width: 100%; }
 }
+
+/* Celular: Usuarios, cada uno con su nombre arriba y el permiso abajo, a todo el ancho */
+@media (max-width: 600px) {
+  #view .card table.tbl-usuarios, .tbl-usuarios tbody, .tbl-usuarios tr, .tbl-usuarios td { display: block; width: 100%; overflow: visible; }
+  .tbl-usuarios tr { padding: .6rem 0; border-bottom: 1px solid var(--line); }
+  .tbl-usuarios td { padding: .15rem 0 !important; border: 0 !important; text-align: left !important; width: 100% !important; }
+  .tbl-usuarios select.input { width: 100%; margin-top: .3rem; }
+}

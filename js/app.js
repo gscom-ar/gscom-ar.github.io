@@ -5859,7 +5859,7 @@ async function pintarUsuarios() {
   const acceso = u => !u.activo ? 'no' : u.rol;
   const OPC = [['admin', 'Administrador'], ['tienda', 'Tienda'], ['no', 'Sin acceso']];
   $('#usuarios').className = '';
-  $('#usuarios').innerHTML = `<table class="tbl"><tbody>${usuarios.map(u => `<tr><td>${esc(u.nombre)}<div class="small muted">${esc(u.email)}</div></td>
+  $('#usuarios').innerHTML = `<table class="tbl tbl-usuarios"><tbody>${usuarios.map(u => `<tr><td>${esc(u.nombre)}<div class="small muted">${esc(u.email)}</div></td>
     <td style="width:190px">${u.yo ? '<span class="small muted">Vos (administrador)</span>'
       : `<select class="input" data-u="${u.id}">${OPC.map(([k, l]) => `<option value="${k}" ${acceso(u) === k ? 'selected' : ''}>${l}</option>`).join('')}</select>`}</td></tr>`).join('')}</tbody></table>
     <p class="small muted" style="margin-top:.6rem">Para sumar a alguien: en Supabase → Authentication → Add user (email y contraseña). Después aparece acá y le elegís el acceso.</p>`;
