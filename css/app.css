@@ -404,6 +404,10 @@ a.chip { text-decoration: none; color: inherit; }
 .page-head.barra-acciones .actions .btn { padding: .45rem .75rem; }
 
 /* Ajustes: dos columnas fijas (en pantallas angostas, una) */
-.dos-col { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1rem; align-items: start; }
+.dos-col { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1rem; align-items: stretch; }
+/* las dos columnas terminan a la misma altura: la última tarjeta de cada una se estira */
+.dos-col > .col { display: flex; flex-direction: column; gap: 1rem; }
+.dos-col > .col > .card { margin-top: 0 !important; }
+.dos-col > .col > .card:last-child { flex: 1; }
 .dos-col > .col > .card:first-child, .split > .col > .card:first-child { margin-top: 0 !important; }
 @media (max-width: 960px) { .dos-col { grid-template-columns: minmax(0, 1fr); } }
