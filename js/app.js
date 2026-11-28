@@ -5603,9 +5603,10 @@ ROUTES.ajustes = async () => {
   const n = await store.negocio();
   const angosto = store.modo !== 'demo';
   view().innerHTML = `
-  <div ${angosto ? 'style="max-width:1200px;margin:0 auto"' : ''}>
+  <div ${angosto ? 'style="max-width:1500px;margin:0 auto"' : ''}>
   <div class="page-head"><h1>Ajustes</h1></div>
-  <div class="${angosto ? 'cols-tarjetas' : 'split'}">
+  <div class="${angosto ? 'dos-col' : 'split'}">
+  <div class="col">
     <div class="card card-pad"><h2>Datos del negocio</h2><p class="small muted" style="margin-bottom:1rem">Aparecen en los comprobantes y en la página de seguimiento que ve el cliente.</p>
       <div class="field"><label>Nombre</label><input class="input" name="nombre" value="${esc(n.nombre)}"></div>
       <div class="row"><div class="field"><label>Dirección</label><input class="input" name="direccion" value="${esc(n.direccion)}"></div>
@@ -5618,6 +5619,11 @@ ROUTES.ajustes = async () => {
           ${REDONDEOS.map(([v, l]) => `<option value="${v}" ${+v === +(n.redondeo_precios ?? 1) ? 'selected' : ''}>${v ? `Hacia arriba a ${l}` : l}</option>`).join('')}</select></div></div>
       <div class="field"><label>Texto al pie del comprobante de service</label><textarea class="input" name="pie_comprobante">${esc(n.pie_comprobante)}</textarea></div>
       <button class="btn primary" id="guardar">Guardar</button></div>
+  ${angosto ? `  <div class="card card-pad" style="margin-top:1rem"><h2>Planes de pago (recargos)</h2>
+    <p class="small muted" style="margin-bottom:.8rem">Recargo por pagar con débito, crédito o Mercado Pago, según la marca/banco y las cuotas. Al vender, cobrar una cuenta o entregar un service, elegís el plan y se calcula solo. El cliente ve solo el total.</p>
+    <div id="planes" class="small muted">Cargando…</div></div>` : ''}
+  </div>
+  <div class="col">
     ${store.modo === 'demo' ? `<div class="card card-pad"><h2>Modo demostración</h2>
       <p class="small" style="margin-bottom:.8rem">La app está funcionando con <b>datos de ejemplo guardados solo en este navegador</b>. Podés cargar, vender y probar todo libremente: nada se envía a ningún lado.</p>
       <p class="small muted" style="margin-bottom:1rem">Cuando conectemos Supabase, los datos pasan a guardarse en la base real y quedan disponibles desde cualquier computadora o celular.</p>
@@ -5639,9 +5645,10 @@ ROUTES.ajustes = async () => {
       <div class="field"><label>Volver al menú</label><button class="btn" type="button" id="atajo-menu" style="width:100%"></button></div></div>
     <button class="btn sm" type="button" id="atajos-fabrica">Volver a los de fábrica (Ctrl + → y Ctrl + ←)</button></div>` : ''}
   </div>
-  <div class="card card-pad" style="margin-top:1rem"><h2>Planes de pago (recargos)</h2>
+  </div>
+  ${angosto ? '' : `  <div class="card card-pad" style="margin-top:1rem"><h2>Planes de pago (recargos)</h2>
     <p class="small muted" style="margin-bottom:.8rem">Recargo por pagar con débito, crédito o Mercado Pago, según la marca/banco y las cuotas. Al vender, cobrar una cuenta o entregar un service, elegís el plan y se calcula solo. El cliente ve solo el total.</p>
-    <div id="planes" class="small muted">Cargando…</div></div>
+    <div id="planes" class="small muted">Cargando…</div></div>`}
   ${store.modo !== 'demo' ? `  <div class="card card-pad" style="margin-top:1rem"><h2>Facturación electrónica (ARCA)</h2>
     <p class="small muted" style="margin-bottom:.8rem">Para emitir facturas con CAE sin salir de GScom. Cargá a cada persona o negocio que factura (cada CUIT, con su certificado y su punto de venta): al emitir, elegís quién factura. Primero se prueba en el entorno de pruebas de ARCA (no tiene validez fiscal) y recién después se pasa al real.</p>
     <div id="arca" class="small muted">Cargando…</div></div>` : ''}

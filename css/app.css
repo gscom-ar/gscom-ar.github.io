@@ -402,3 +402,8 @@ a.chip { text-decoration: none; color: inherit; }
 .page-head.barra-acciones { gap: .7rem; }
 .page-head.barra-acciones .actions { gap: .4rem; }
 .page-head.barra-acciones .actions .btn { padding: .45rem .75rem; }
+
+/* Ajustes: dos columnas fijas (en pantallas angostas, una) */
+.dos-col { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1rem; align-items: start; }
+.dos-col > .col > .card:first-child, .split > .col > .card:first-child { margin-top: 0 !important; }
+@media (max-width: 960px) { .dos-col { grid-template-columns: minmax(0, 1fr); } }
