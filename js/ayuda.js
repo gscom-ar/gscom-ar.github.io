@@ -16,6 +16,7 @@ export const AYUDA = [
 <p>Lo último que se agregó o cambió en GScom, de lo más nuevo a lo más viejo.</p>
 <h3>Noviembre 2026</h3>
 <ul>
+  <li><b>Menú nuevo:</b> a la izquierda y agrupado, como en Kioscos y Almacenes (se puede achicar; en el celular, botón ☰). El Inicio ahora es "Hoy", con tarjetas.</li>
   <li><b>Verificar en ARCA:</b> botón en cada factura emitida que consulta en ARCA si figura autorizada y coincide.</li>
   <li><b>Detalle de la factura editable:</b> al emitir en ARCA se puede cambiar la descripción, la cantidad y el precio de cada línea, quitar o agregar líneas y cambiar el total, aunque no coincida con lo cobrado.</li>
   <li><b>Facturación electrónica con ARCA:</b> desde <a href="#/ayuda/facturas">Facturas</a> se emite la Factura C de cada emisor, con el mismo formato que la de ARCA (original, duplicado y triplicado, con QR y CAE). Ver <a href="#/ayuda/arca">Configurar la facturación con ARCA</a>.</li>
@@ -29,7 +30,8 @@ export const AYUDA = [
   {
     id: 'inicio', titulo: 'Cómo moverse en GScom', grupo: 'General', pantalla: 'inicio',
     html: `
-<p>Las pestañas de arriba llevan a cada parte de la app. <b>Inicio</b> muestra el resumen del día.</p>
+<p>El <b>menú de la izquierda</b> lleva a cada parte de la app, agrupadas en bloques (el día a día, la mercadería, los números y la tienda, y Ajustes). En la PC se puede achicar a solo íconos con <b>«</b> (y agrandar con <b>»</b>); cada computadora lo recuerda. En el celular, el menú se abre con el botón <b>☰</b> de arriba, que muestra en qué sección estás.</p>
+<p><b>Inicio</b> muestra el día: las ventas, el efectivo en caja, los equipos en el taller, lo que está para retirar y lo que deben las cuentas corrientes. Cada tarjeta lleva a su pantalla.</p>
 <ul>
   <li><b>Vender:</b> ventas de mostrador.</li>
   <li><b>Service:</b> reparaciones y equipos nuevos (armado, instalación), con seguimiento para el cliente.</li>
@@ -42,7 +44,7 @@ export const AYUDA = [
   <li><b>Caja:</b> movimientos de plata del día y cierre.</li>
   <li><b>Reportes</b>, <b>Tienda</b> (la tienda online) y <b>Ajustes</b>.</li>
 </ul>
-<p>El botón <b>?</b> de arriba a la derecha abre la ayuda de la pantalla en la que estás.</p>
+<p><b>? Ayuda</b>, abajo en el menú, abre la ayuda de la pantalla en la que estás. Debajo está tu usuario, para cerrar la sesión.</p>
 <h3>Sesión</h3>
 <ul>
   <li>Se entra con email y contraseña. Si te la olvidaste, en la pantalla de ingreso tocá <b>¿Olvidaste tu contraseña?</b> y te llega un mail para elegir una nueva.</li>

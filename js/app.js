@@ -207,11 +207,17 @@ function waLink(telefono, texto) {
 // =====================================================================
 // Router
 // =====================================================================
+// Secciones del menú: [ruta, nombre, ícono, bloque]. Los bloques se separan con una línea (como en Kioscos y Almacenes):
+// el día a día, la mercadería, los números y la tienda, y Ajustes abajo de todo.
 const NAV = [
-  ['inicio', 'Inicio'], ['vender', 'Vender'], ['service', 'Service'], ['productos', 'Productos'], ['compras', 'Compras'], ['pedidos', 'Pedidos'],
-  ['encargos', 'Encargos'], ['clientes', 'Clientes'], ['proveedores', 'Proveedores'], ['fichero', 'Fichero'], ['facturas', 'Facturas'], ['caja', 'Caja'],
-  ['reportes', 'Reportes'], ['tienda', 'Tienda'], ['ajustes', 'Ajustes'],
+  ['inicio', 'Inicio', '🏠', 'dia'], ['vender', 'Vender', '🛒', 'dia'], ['service', 'Service', '🔧', 'dia'], ['caja', 'Caja', '💵', 'dia'],
+  ['clientes', 'Clientes', '👥', 'dia'], ['fichero', 'Fichero', '📒', 'dia'], ['facturas', 'Facturas', '🧾', 'dia'],
+  ['productos', 'Productos', '🏷️', 'mercaderia'], ['encargos', 'Encargos', '📦', 'mercaderia'], ['pedidos', 'Pedidos', '📝', 'mercaderia'],
+  ['compras', 'Compras', '📥', 'mercaderia'], ['proveedores', 'Proveedores', '🚚', 'mercaderia'],
+  ['reportes', 'Reportes', '📊', 'negocio'], ['tienda', 'Tienda', '🌐', 'negocio'],
+  ['ajustes', 'Ajustes', '⚙️', 'admin'],
 ];
+const nombreNav = r => NAV.find(n => n[0] === r)?.[1];
 // Rol del usuario: 'admin' (todo) o 'tienda' (solo la pestaña Tienda; la base no le deja ver nada más)
 let ROL = 'admin';
 const soloTienda = () => ROL === 'tienda';
@@ -307,8 +313,10 @@ async function mostrarPantalla() {
     toast(`Se canceló la edición de la venta #${cart.editNumero}: quedó como estaba`);
     cart = carritoVacio();
   }
-  $$('nav.tabs a').forEach(a => a.classList.toggle('active', a.dataset.r === (['inventario', 'elit'].includes(r.name) ? 'productos' : r.name)));
-  $('nav.tabs a.active')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });   // si la barra tiene scroll, la pestaña actual queda a la vista
+  const activa = ['inventario', 'elit'].includes(r.name) ? 'productos' : r.name;
+  $$('nav.tabs a').forEach(a => a.classList.toggle('active', a.dataset.r === activa));
+  if ($('#seccion-actual')) $('#seccion-actual').textContent = nombreNav(activa) || (r.name === 'ayuda' ? 'Ayuda' : 'Menú');
+  abrirMenu(false);
   const fn = ROUTES[r.name] || ROUTES.inicio;
   view().innerHTML = '<div class="empty">Cargando…</div>';
   await Promise.race([conAvisoDeError(() => fn(r)), new Promise(ok => setTimeout(ok, 10000))]);
@@ -322,18 +330,20 @@ async function mostrarPantalla() {
 let respondidos = 0;
 async function actualizarContador() {
   try { respondidos = await store.presupuestosRespondidos(); } catch { return; }
-  const a = $('nav.tabs a[data-r=service]');
-  if (a) a.innerHTML = `Service${respondidos ? ` <span class="badge" title="Presupuestos respondidos por clientes">${respondidos}</span>` : ''}`;
+  ponerAviso('service', respondidos, 'Presupuestos respondidos por clientes');
   document.title = (respondidos && document.hidden ? `(${respondidos}) ` : '') + 'GScom — Gestión';
   // Solicitudes de la tienda pendientes de revisar
   const n = await store.solicitudesWeb().then(l => l.length).catch(() => 0);
-  const e = $('nav.tabs a[data-r=encargos]');
-  if (e) e.innerHTML = `Encargos${n ? ` <span class="badge" title="Solicitudes de la tienda para revisar">${n}</span>` : ''}`;
+  ponerAviso('encargos', n, 'Solicitudes de la tienda para revisar');
   // Ventas con la factura pendiente de emitir
-  const f = $('nav.tabs a[data-r=facturas]');
-  if (f) { const p = await store.facturasPendientes().catch(() => 0) + (await recargosAFacturar().catch(() => [])).filter(m => m.facturacion === 'pendiente' && !m.anulado).length; f.innerHTML = `Facturas${p ? ` <span class="badge" style="background:var(--warn)" title="Ventas y servicios con la factura pendiente de emitir">${p}</span>` : ''}`; }
-  // los avisos cambian el ancho de las pestañas: se vuelve a dejar a la vista la actual (si la barra tiene scroll)
-  $('nav.tabs a.active')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  if ($('nav.tabs a[data-r=facturas]')) { const p = await store.facturasPendientes().catch(() => 0) + (await recargosAFacturar().catch(() => [])).filter(m => m.facturacion === 'pendiente' && !m.anulado).length; ponerAviso('facturas', p, 'Ventas y servicios con la factura pendiente de emitir', 'var(--warn)'); }
+}
+function ponerAviso(ruta, n, titulo, color) {
+  const a = $(`nav.tabs a[data-r=${ruta}]`);
+  if (!a) return;
+  $('.menu-txt', a).innerHTML = `${esc(nombreNav(ruta))}${n ? ` <span class="badge"${color ? ` style="background:${color}"` : ''} title="${esc(titulo)}">${n}</span>` : ''}`;
+  a.classList.toggle('con-aviso', !!n);
+  a.title = n ? `${nombreNav(ruta)}: ${n} · ${titulo}` : nombreNav(ruta);
 }
 
 // Entró una solicitud desde la tienda: aviso con sonido. Si el cliente la cancela, el aviso desaparece.
@@ -401,7 +411,8 @@ const go = h => { if (location.hash === h) render(); else location.hash = h; };
 // INICIO
 // =====================================================================
 ROUTES.inicio = async () => {
-  const [ventas, ordenes, productos, caja, clientes, encargos, recargosFact] = await Promise.all([store.ventas(), store.ordenes(), store.productos(), store.cajaMovimientos(), store.clientes(), store.encargos().catch(() => []), recargosAFacturar().catch(() => [])]);
+  const [ventas, ordenes, productos, caja, clientes, encargos, recargosFact, saldos] = await Promise.all([store.ventas(), store.ordenes(), store.productos(), store.cajaMovimientos(), store.clientes(), store.encargos().catch(() => []), recargosAFacturar().catch(() => []), store.ccSaldos().catch(() => null)]);
+  const deudores = (saldos || []).filter(x => x.saldo > 0.009), enCuentas = deudores.reduce((t, x) => t + +x.saldo, 0);
   const llegaron = encargos.filter(listoParaRetirar);
   const cliNombre = id => clientes.find(c => c.id === id)?.nombre;
   const hoy = ventas.filter(v => !v.anulada && isToday(v.fecha));
@@ -412,8 +423,8 @@ ROUTES.inicio = async () => {
   const bajos = productos.filter(faltaStock);
 
   view().innerHTML = `
-  <div class="page-head"><h1>Resumen de hoy</h1>
-    <div class="actions"><a class="btn primary" href="#/vender">Nueva venta</a><button class="btn" id="nueva-orden">Nueva reparación</button></div></div>
+  <div class="page-head"><div><h1>Hoy</h1><div class="muted" style="margin-top:.2rem">${new Date().toLocaleDateString('es-AR', { weekday: 'long', day: 'numeric', month: 'long' })}</div></div></div>
+  <div class="inicio-acciones"><a class="btn primary" href="#/vender">Vender</a><button class="btn" id="nueva-orden">Nueva reparación</button><a class="btn" href="#/reportes">Reportes</a></div>
   ${(() => {
     const resp = ordenes.filter(o => o.estado === 'presupuesto' && o.presupuesto_aprobado != null);
     return resp.length ? `<div class="card card-pad" style="margin-bottom:1rem;border-left:4px solid var(--ok)">
@@ -437,11 +448,12 @@ ROUTES.inicio = async () => {
       <h2>Facturas pendientes de emitir <span class="badge" style="background:var(--warn)">${fp.length}</span> <a class="small" href="#/facturas">Ver →</a></h2>
       <div class="small muted">${money(fp.reduce((s, x) => s + x.monto, 0))} en ventas y servicios que todavía no tienen su factura${fp.some(x => daysSince(x.fecha) >= 7) ? ` · <b>${fp.filter(x => daysSince(x.fecha) >= 7).length}</b> con más de una semana` : ''}.</div></div>` : '';
   })()}
-  <div class="grid grid-4" style="margin-bottom:1rem">
-    <div class="card kpi"><div class="label">Ventas de hoy</div><div class="value">${money(totalHoy)}</div><div class="sub">${hoy.length} venta${hoy.length === 1 ? '' : 's'}</div></div>
-    <div class="card kpi"><div class="label">Efectivo en caja (hoy)</div><div class="value">${money(efectivo)}</div><div class="sub">ingresos − egresos en efectivo</div></div>
-    <div class="card kpi"><div class="label">Equipos en el taller</div><div class="value">${activas.length}</div><div class="sub">órdenes sin entregar</div></div>
-    <div class="card kpi"><div class="label">Para retirar</div><div class="value">${listas.length}</div><div class="sub">listos o sin reparación</div></div>
+  <div class="c-tarjetas">
+    ${cTarjeta('verde', 'carrito', 'Ventas de hoy', money(totalHoy), `${hoy.length} venta${hoy.length === 1 ? '' : 's'}`, '#/caja')}
+    ${cTarjeta('violeta', 'caja', 'Efectivo en caja (hoy)', money(efectivo), 'ingresos − egresos en efectivo', '#/caja')}
+    ${cTarjeta('azul', 'llave', 'Equipos en el taller', activas.length, 'órdenes sin entregar', '#/service')}
+    ${cTarjeta(listas.length ? 'naranja' : 'gris', 'listo', 'Para retirar', listas.length, 'listos o sin reparación', '#/service?estado=listo')}
+    ${saldos ? cTarjeta('rojo', 'cuenta', 'En cuentas corrientes', money(enCuentas), deudores.length ? `${deudores.length} cliente${deudores.length === 1 ? '' : 's'} con saldo · ver fichero` : 'nadie debe', '#/fichero') : ''}
   </div>
   <div class="grid grid-2">
     <div class="card card-pad"><h2>Órdenes por estado <a class="small" href="#/service">Ver todo →</a></h2>
@@ -461,6 +473,18 @@ ROUTES.inicio = async () => {
   $('#nueva-orden').onclick = () => nuevaOrdenModal();
   bindRowLinks();
 };
+
+// Tarjeta del Inicio (como en Kioscos y Almacenes): ícono, título, valor grande y un detalle; toda la tarjeta lleva a su pantalla
+const ICONOS_TARJETA = {
+  carrito: '<circle cx="9" cy="20" r="1.4"/><circle cx="17" cy="20" r="1.4"/><path d="M3 4h2l2.4 11h10.2l2-8H6.2"/>',
+  caja: '<rect x="3" y="6" width="18" height="13" rx="2"/><path d="M3 10h18M16 14h2"/>',
+  llave: '<path d="M14.7 6.3a4 4 0 0 0-5.4 5.2L4 16.8V20h3.2l5.3-5.3a4 4 0 0 0 5.2-5.4l-2.6 2.6-2.4-.6-.6-2.4z"/>',
+  listo: '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="m8 12 3 3 5-6"/>',
+  cuenta: '<path d="M6 3h9l3 3v15H6z"/><path d="M9 10h6M9 14h6M9 18h3"/>',
+};
+const cTarjeta = (color, ico, titulo, valor, sub, href) => `<a class="c-tarjeta ${color}" href="${href}">
+  <span class="c-ico"><svg viewBox="0 0 24 24" aria-hidden="true">${ICONOS_TARJETA[ico]}</svg></span>
+  <span><span class="c-etq">${titulo}</span><span class="c-valor">${valor}</span><span class="c-sub">${sub}</span></span></a>`;
 
 function bindRowLinks() {
   $$('tr[data-href]').forEach(tr => tr.onclick = () => go(tr.dataset.href));
@@ -5952,15 +5976,28 @@ function pantallaNuevaClave(email = '') {
 // Arranque
 // =====================================================================
 const pintarNav = () => {
-  $('nav.tabs').innerHTML = NAV.filter(([r]) => !soloTienda() || r === 'tienda').map(([r, l]) => `<a href="#/${r}" data-r="${r}">${l}</a>`).join('');
+  const enlace = ([r, l, ico]) => `<a href="#/${r}" data-r="${r}" title="${l}"${r === 'vender' ? ' class="menu-vender"' : ''}><span class="menu-ico" aria-hidden="true">${ico}</span><span class="menu-txt">${l}</span></a>`;
+  const visibles = NAV.filter(([r]) => !soloTienda() || r === 'tienda');
+  $('nav.tabs').innerHTML = [...new Set(visibles.map(n => n[3]))].map(g => `<div class="menu-grupo">${visibles.filter(n => n[3] === g).map(enlace).join('')}</div>`).join('');
   // cambiar de sección reemplaza la entrada del historial (en el celular, "atrás" no recorre todas las secciones abiertas)
   $$('nav.tabs a').forEach(a => a.onclick = e => { if (e.ctrlKey || e.metaKey || e.shiftKey || e.button) return; e.preventDefault(); if (location.hash !== a.getAttribute('href')) location.replace(a.getAttribute('href')); else render(); });
 };
-// Si la barra de pestañas tiene scroll, la pestaña actual tiene que quedar a la vista aunque el ancho cambie después de cargar (fuentes, insignias, usuario)
+// Menú: en la PC se puede achicar a solo íconos (cada PC lo recuerda); en el celular se abre y cierra con el botón ☰
+function abrirMenu(abrir) {
+  $('#barra')?.classList.toggle('abierto', abrir);
+  $('#menu-btn')?.setAttribute('aria-expanded', String(abrir));
+}
 {
-  const verActiva = () => $('nav.tabs a.active')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
-  if (window.ResizeObserver) new ResizeObserver(verActiva).observe($('nav.tabs'));
-  document.fonts?.ready.then(verActiva);
+  const leer = () => { try { return localStorage.getItem('gscom_menu_achicado') === '1'; } catch { return false; } };
+  const achicar = si => {
+    $('#marco')?.classList.toggle('colapsada', si);
+    const b = $('#colapsar'); if (b) { b.textContent = si ? '»' : '«'; b.title = si ? 'Agrandar el menú' : 'Achicar el menú'; b.setAttribute('aria-label', b.title); }
+  };
+  achicar(leer());
+  if ($('#colapsar')) $('#colapsar').onclick = () => { const si = !$('#marco').classList.contains('colapsada'); achicar(si); try { localStorage.setItem('gscom_menu_achicado', si ? '1' : '0'); } catch { /* no se recuerda */ } };
+  if ($('#menu-btn')) $('#menu-btn').onclick = () => abrirMenu(!$('#barra').classList.contains('abierto'));
+  // en el celular, tocar fuera del menú abierto lo cierra
+  document.addEventListener('click', e => { if ($('#barra')?.classList.contains('abierto') && !e.target.closest('#barra')) abrirMenu(false); });
 }
 let iniciada = false;
 let enlaceLlegada = store.modo === 'supabase' ? store.llegadaEnlace() : {};
@@ -5990,7 +6027,7 @@ async function iniciar() {
       return pantallaLogin(`El usuario ${perfil.email} todavía no está activado. Pedile a un administrador que lo active.`);
     }
     const u = $('#usuario');
-    u.hidden = false; u.textContent = `${(perfil.nombre || perfil.email).split(' ')[0]} · Salir`;
+    u.hidden = false; u.innerHTML = `<span class="menu-ico" aria-hidden="true">👤</span><span class="menu-txt">${esc((perfil.nombre || perfil.email).split(' ')[0])} · Salir</span>`;
     if ($('#ayuda-btn')) $('#ayuda-btn').hidden = false;
     u.onclick = async () => { if (confirm('¿Cerrar sesión?')) { await store.logout(); location.reload(); } };
     ROL = perfil.rol || 'admin';

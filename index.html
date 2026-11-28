@@ -14,26 +14,35 @@
 <meta name="apple-mobile-web-app-title" content="GScom">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Roboto+Mono:wght@400;500&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="css/app.css?v=21">
+<link rel="stylesheet" href="css/app.css?v=22">
 <script src="https://cdn.jsdelivr.net/npm/jsbarcode@3.11.6/dist/JsBarcode.all.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.js"></script>
 </head>
 <body>
-<header class="top">
-  <a class="brand" href="#/inicio" style="text-decoration:none"><img src="img/logo.png" alt="GScom"><div><span>GScom</span><small>Gestión</small></div></a>
-  <nav class="tabs"></nav>
-  <span class="demo-badge" id="demo-badge" hidden title="Datos de ejemplo guardados solo en este navegador">DEMO</span>
-  <a class="btn sm" id="ayuda-btn" href="#/ayuda" hidden title="Ayuda de esta pantalla" aria-label="Ayuda">?</a>
-  <button class="btn sm" id="usuario" hidden style="background:#1b1e24;border-color:#2a2e36;color:#cfd4db;flex-shrink:0"></button>
+<!-- En la PC: menú a la izquierda que se puede achicar (« »). En el celular: barra arriba con el botón ☰, que muestra la sección actual. -->
+<div class="marco" id="marco">
+<header class="top barra" id="barra">
+  <div class="barra-cabeza">
+    <a class="brand" href="#/inicio" style="text-decoration:none"><img src="img/logo.png" alt="GScom"><div><span>GScom</span><small>Gestión</small></div></a>
+    <span class="demo-badge" id="demo-badge" hidden title="Datos de ejemplo guardados solo en este navegador">DEMO</span>
+    <button class="barra-colapsar" id="colapsar" type="button" title="Achicar el menú" aria-label="Achicar el menú">«</button>
+    <button class="menu-boton" id="menu-btn" type="button" aria-expanded="false" aria-controls="menu-nav"><span aria-hidden="true">☰</span> <span id="seccion-actual">Menú</span></button>
+  </div>
+  <nav class="tabs" id="menu-nav"></nav>
+  <div class="menu-usuario" id="menu-usuario">
+    <a class="menu-item" id="ayuda-btn" href="#/ayuda" hidden title="Ayuda de esta pantalla"><span class="menu-ico" aria-hidden="true">?</span><span class="menu-txt">Ayuda</span></a>
+    <button class="menu-item" id="usuario" type="button" hidden title="Cerrar sesión"></button>
+  </div>
 </header>
 <main id="view"></main>
+</div>
 <script>
   if (location.protocol === 'file:') document.getElementById('view').innerHTML =
     '<div class="card card-pad" style="max-width:520px;margin:8vh auto 0"><h2>La app no se puede abrir con doble clic</h2>' +
     '<p class="small">Abrila desde su dirección web (GitHub Pages) o, en esta computadora, ejecutá <code>node tools/servidor.js</code> y entrá a <b>http://localhost:5173</b>.</p></div>';
 </script>
 <div id="print-area"></div>
-<script type="module" src="js/app.js?v=118"></script>
+<script type="module" src="js/app.js?v=119"></script>
 <script>
   // instalable como app (celular / PC): service worker mínimo, no guarda copias
   if ('serviceWorker' in navigator && location.protocol !== 'file:') navigator.serviceWorker.register('sw.js').catch(() => {});
