@@ -6,7 +6,7 @@
 // la pena avisarlo, una línea en "Novedades" (arriba de todo, la más nueva primero).
 // =====================================================================
 
-export const AYUDA_ACTUALIZADA = '2026-11-27';
+export const AYUDA_ACTUALIZADA = '2026-11-29';
 
 export const AYUDA = [
   // ------------------------------------------------------------------ General
@@ -16,6 +16,7 @@ export const AYUDA = [
 <p>Lo último que se agregó o cambió en GScom, de lo más nuevo a lo más viejo.</p>
 <h3>Noviembre 2026</h3>
 <ul>
+  <li><b>Facturar desde Vender:</b> en la venta, en Factura, la opción <b>Emitir en ARCA</b>: al cobrar se abre la Factura C con el detalle de la venta para revisarla y emitirla. También hay un botón <b>Emitir factura en ARCA</b> al registrar una venta pendiente de facturar.</li>
   <li><b>Menú nuevo:</b> a la izquierda y agrupado, como en Kioscos y Almacenes (se puede achicar; en el celular, botón ☰). El Inicio ahora es "Hoy", con tarjetas. Atajos de teclado para ir y volver entre el menú y la pantalla (Ctrl + ← / Ctrl + →, configurables).</li>
   <li><b>Verificar en ARCA:</b> botón en cada factura emitida que consulta en ARCA si figura autorizada y coincide.</li>
   <li><b>Detalle de la factura editable:</b> al emitir en ARCA se puede cambiar la descripción, la cantidad y el precio de cada línea, quitar o agregar líneas y cambiar el total, aunque no coincida con lo cobrado.</li>
@@ -76,7 +77,7 @@ export const AYUDA = [
   <li><b>Recargo:</b> con débito, crédito o Mercado Pago se elige el plan (tarjeta, banco, cuotas) y el recargo se suma solo. El cliente ve el total.</li>
   <li><b>Saldo a favor:</b> si el cliente tiene, se descuenta de lo que paga.</li>
   <li><b>Encargos:</b> si el cliente viene a retirar un encargo o una reserva, se entrega desde <a href="#/ayuda/encargos">Encargos</a> y se le aplica el anticipo.</li>
-  <li><b>Facturación:</b> se indica si la venta se factura o no. Las que sí quedan en <a href="#/ayuda/facturas">Facturas</a>.</li>
+  <li><b>Facturación:</b> se indica si la venta se factura o no. Las que sí quedan en <a href="#/ayuda/facturas">Facturas</a>. Con la facturación de ARCA configurada aparece <b>Emitir en ARCA</b>: al cobrar se abre la Factura C con el detalle de la venta (se puede cambiar antes de emitir). Si la cerrás sin emitir, la venta queda pendiente en Facturas y se emite desde ahí. Al editar una venta, la factura se emite desde Facturas.</li>
   <li>Una venta se puede <b>editar</b> o <b>anular</b> desde su detalle. Al anularla vuelve el stock y se registra el egreso en caja.</li>
 </ul>`,
   },

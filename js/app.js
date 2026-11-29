@@ -138,7 +138,7 @@ function modal(title, body, foot = '', { wide = false } = {}) {
     <div class="modal-head"><h3>${esc(title)}</h3><button class="x" data-close aria-label="Cerrar">×</button></div>
     <div class="modal-body">${body}</div>${foot ? `<div class="modal-foot">${foot}</div>` : ''}</div>`;
   const close = () => { bg.remove(); document.removeEventListener('keydown', onKey); };
-  const onKey = e => { if (e.key === 'Escape') close(); };
+  const onKey = e => { if (e.key === 'Escape' && $$('.modal-bg').pop() === bg) close(); };
   // Clic afuera cierra; pero no si el clic fue en la barra de desplazamiento (antes se perdía lo cargado)
   bg.addEventListener('mousedown', e => { if (e.target === bg && e.clientX < bg.clientWidth) close(); });
   bg.addEventListener('click', e => { if (e.target.closest('[data-close]')) close(); });
@@ -506,11 +506,14 @@ const carritoVacio = () => ({ items: [], cliente_id: '', descuento: 0, forma_pag
 const FACTURA_ESTADOS = { no: ['No se factura', 'gray'], pendiente: ['Pendiente de emitir', 'amber'], emitida: ['Emitida', 'green'] };
 const pillFactura = v => { const e = v.facturacion || 'no'; return `<span class="pill ${FACTURA_ESTADOS[e][1]}">${FACTURA_ESTADOS[e][0]}${e === 'emitida' && v.factura_nro ? ` · N° ${esc(v.factura_nro)}` : ''}</span>`; };
 // Elegir el estado de la factura (y el número, si ya se emitió). alCambiar({ estado, nro }) en cada cambio.
-function controlFactura(el, { estado = 'no', nro = '' } = {}, alCambiar = () => {}) {
-  let est = estado, num = nro;
+// arca: agrega la opción "Emitir en ARCA" (al cobrar se abre la factura electrónica; mientras tanto queda pendiente)
+function controlFactura(el, { estado = 'no', nro = '' } = {}, alCambiar = () => {}, { arca = false } = {}) {
+  let est = estado === 'arca' && !arca ? 'pendiente' : estado, num = nro;
+  const opciones = [...Object.entries(FACTURA_ESTADOS).map(([k, [t]]) => [k, t]), ...(arca ? [['arca', 'Emitir en ARCA']] : [])];
   const pintar = () => {
-    el.innerHTML = `<div class="pay-opts">${Object.entries(FACTURA_ESTADOS).map(([k, [t]]) => `<button type="button" class="chip ${k === est ? 'active' : ''}" data-fe="${k}">${t}</button>`).join('')}</div>
-      <input class="input" data-fnro placeholder="N° de factura (opcional)" value="${esc(num)}" style="margin-top:.5rem" ${est === 'emitida' ? '' : 'hidden'}>`;
+    el.innerHTML = `<div class="pay-opts">${opciones.map(([k, t]) => `<button type="button" class="chip ${k === est ? 'active' : ''}" data-fe="${k}">${t}</button>`).join('')}</div>
+      <input class="input" data-fnro placeholder="N° de factura (opcional)" value="${esc(num)}" style="margin-top:.5rem" ${est === 'emitida' ? '' : 'hidden'}>
+      ${est === 'arca' ? '<p class="small muted" style="margin-top:.4rem">Al cobrar se abre la Factura C de ARCA con el detalle de la venta, para revisarla y emitirla. Si no la emitís en ese momento, queda pendiente en Facturas.</p>' : ''}`;
     $$('[data-fe]', el).forEach(b => b.onclick = () => { est = b.dataset.fe; alCambiar({ estado: est, nro: num }); pintar(); });
     $('[data-fnro]', el).oninput = e => { num = e.target.value; alCambiar({ estado: est, nro: num }); };
   };
@@ -530,7 +533,10 @@ function facturaModal(v, onDone, esOrden = false) {
 let cart = carritoVacio();
 
 ROUTES.vender = async ({ q }) => {
-  const [productos, clientes, cats, encargos, planes] = await Promise.all([store.productos(), store.clientes(), store.categorias(), store.encargos().catch(() => []), planesPago()]);
+  const [productos, clientes, cats, encargos, planes, emisores] = await Promise.all([store.productos(), store.clientes(), store.categorias(), store.encargos().catch(() => []), planesPago(), store.arcaEmisores().catch(() => [])]);
+  // con un emisor de ARCA configurado, la factura se puede emitir al cobrar (no al editar una venta: eso, desde Facturas)
+  const emisoresArca = emisores.filter(e => e.activo && e.pto_venta), puedeArca = emisoresArca.length > 0 && !cart.editId;
+  if (cart.factura === 'arca' && !puedeArca) cart.factura = 'pendiente';
   // lo reservado para OTROS clientes (si esta venta es la entrega de una reserva, esa no cuenta)
   const reservadoOtros = pid => encargos.filter(e => e.estado === 'reservado' && e.producto_id === pid && !(cart.encargoIds || [cart.encargoId]).includes(e.id)).reduce((s, e) => s + +e.cantidad, 0);
   const disponibleDe = i => i.stock - reservadoOtros(i.producto_id);
@@ -659,7 +665,7 @@ ROUTES.vender = async ({ q }) => {
   const pintarAvisoFecha = () => { $('#fecha-aviso').textContent = cart.fecha ? `Se registra con fecha ${fdate(cart.fecha + 'T12:00')}, no hoy.` : ''; };
   $('#fecha-venta').onchange = e => { if (!e.target.value) e.target.value = hoyISO(); cart.fecha = e.target.value !== hoyISO() ? e.target.value : ''; pintarAvisoFecha(); };
   pintarAvisoFecha();
-  controlFactura($('#factura-box'), { estado: cart.factura, nro: cart.facturaNro }, f => { cart.factura = f.estado; cart.facturaNro = f.nro; });
+  controlFactura($('#factura-box'), { estado: cart.factura, nro: cart.facturaNro }, f => { cart.factura = f.estado; cart.facturaNro = f.nro; }, { arca: puedeArca });
 
   function add(p) {
     const line = cart.items.find(i => i.producto_id === p.id);
@@ -775,7 +781,7 @@ ROUTES.vender = async ({ q }) => {
   };
   $('#nuevo-cli').onclick = () => clienteModal(null, c => { cart.cliente_id = String(c.id); render(); });
   // si falla guardar el estado de la factura, la venta ya quedó registrada: se avisa y se corrige desde la venta
-  const guardarFactura = id => store.establecerFacturaVenta(id, { estado: cart.factura || 'no', nro: cart.facturaNro })
+  const guardarFactura = id => store.establecerFacturaVenta(id, { estado: cart.factura === 'arca' ? 'pendiente' : cart.factura || 'no', nro: cart.facturaNro })
     .catch(() => toast('La venta se guardó, pero no se pudo guardar el estado de la factura: cambialo desde la venta', true));
   // Fecha elegida: al editar, solo si cambió respecto de la que ya tenía la venta; en una venta nueva, solo si no es hoy.
   // (se aplica después de registrar: la base pone "ahora" y acá se reubica la venta y sus movimientos en ese día)
@@ -843,14 +849,26 @@ ROUTES.vender = async ({ q }) => {
     if (encargosVenta.length) await store.entregarEncargosConVenta(v.id, encargosVenta)
       .catch(err => toast(`La venta se registró, pero no se pudieron marcar los encargos como entregados (${err.message || 'Error'}): revisalos en Encargos`, true));
     cart = carritoVacio();
+    const conArca = puedeArca && (factura === 'arca' || factura === 'pendiente');
     const m = modal(`Venta #${v.numero} registrada`, `<div class="empty" style="padding:1rem"><div class="total-box">${money(v.total)}</div><div class="muted">${esc(textoPago(v))}</div>
       ${favor > 0.009 ? `<div class="small" style="margin-top:.4rem">Se aplicaron <b>${money(favor)}</b> de su saldo a favor (la parte "Cuenta corriente" queda cubierta con ese saldo)</div>` : ''}
       ${diaVenta ? `<div class="small" style="margin-top:.4rem">Con fecha <b>${fdate(diaVenta + 'T12:00')}</b></div>` : ''}
-      ${factura === 'pendiente' ? '<div class="small" style="margin-top:.6rem"><span class="pill amber">Factura pendiente de emitir</span> · la ves en la pestaña Facturas</div>'
-        : factura === 'emitida' ? '<div class="small" style="margin-top:.6rem"><span class="pill green">Factura emitida</span></div>' : ''}</div>`,
-      `<button class="btn" id="imp">Imprimir comprobante</button><button class="btn primary" data-close>Nueva venta</button>`);
+      <div id="vr-factura">${factura === 'pendiente' || factura === 'arca' ? '<div class="small" style="margin-top:.6rem"><span class="pill amber">Factura pendiente de emitir</span> · la ves en la pestaña Facturas</div>'
+        : factura === 'emitida' ? '<div class="small" style="margin-top:.6rem"><span class="pill green">Factura emitida</span></div>' : ''}</div></div>`,
+      `<button class="btn" id="imp">Imprimir comprobante</button>${conArca ? '<button class="btn" id="vr-arca">Emitir factura en ARCA</button>' : ''}<button class="btn primary" data-close>Nueva venta</button>`);
     $('#imp', m.el).onclick = () => imprimirVenta(v.id);
     m.el.addEventListener('click', e => { if (e.target.closest('[data-close]')) render(); });
+    if (conArca) {
+      const item = { ...v, origen: 'venta', clave: `v${v.id}`, fechaRef: v.fecha, monto: +v.total, facturacion: 'pendiente' };
+      const emitir = () => emitirArcaModal([item], clientes, emisoresArca, emisores, comp => {
+        const real = comp?.entorno === 'produccion';
+        $('#vr-factura', m.el).innerHTML = `<div class="small" style="margin-top:.6rem">${real ? `<span class="pill green">Factura C ${esc(comp.numero_completo)} emitida</span>`
+          : '<span class="pill amber">Se emitió una factura de prueba</span> · la venta sigue pendiente de facturar'}</div>`;
+        if (real) $('#vr-arca', m.el)?.remove();
+      });
+      $('#vr-arca', m.el).onclick = emitir;
+      if (factura === 'arca') emitir();
+    }
   });
 };
 
@@ -2823,7 +2841,7 @@ function emitirArcaModal(items, clientes, emisores, emisoresTodos, onDone) {
       condicion_venta: $('#ae-cv', m.el).value };
     const comp = await store.emitirArca({ ...datos, clave: claveReintento(estadoClave, datos) });
     try { localStorage.setItem('gscom_arca_emisor', String(e.id)); } catch {}
-    m.close(); onDone();
+    m.close(); onDone(comp);
     const r = modal('Factura emitida', `<div class="pill green" style="margin-bottom:.7rem">Autorizada por ARCA</div>
       <p style="font-size:1.15rem;margin-bottom:.4rem">Factura C <b class="mono">${esc(comp.numero_completo)}</b> · ${money(comp.imp_total)}</p>
       <p class="small">CAE <span class="mono">${esc(comp.cae)}</span> · vence ${fdate(comp.cae_vto)}</p>
