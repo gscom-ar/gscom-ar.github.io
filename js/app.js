@@ -5376,8 +5376,8 @@ async function entregarEncargo(e, todos = [e]) {
 // =====================================================================
 ROUTES.reportes = async ({ q }) => {
   const dias = +(q.get('dias') || 30);
-  const [ventas, ordenes, productos] = await Promise.all([store.ventas(), store.ordenes(), store.productos()]);
   const desde = new Date(); desde.setHours(0, 0, 0, 0); desde.setDate(desde.getDate() - (dias - 1));
+  const [ventas, ordenes, productos, pagosCC] = await Promise.all([store.ventas(), store.ordenes(), store.productos(), store.ccPagosDesde(desde.toISOString()).catch(() => null)]);
   const vs = ventas.filter(v => !v.anulada && new Date(v.fecha) >= desde);
   const detalle = await store.itemsVendidos(desde.toISOString());
   const total = vs.reduce((s, v) => s + v.total, 0);
@@ -5389,7 +5389,29 @@ ROUTES.reportes = async ({ q }) => {
   const maxPago = Math.max(1, ...porPago.map(x => x[1]));
   const ingresadas = ordenes.filter(o => new Date(o.fecha_ingreso) >= desde);
   const entregadas = ordenes.filter(o => o.fecha_entrega && new Date(o.fecha_entrega) >= desde);
-  const factService = entregadas.reduce((s, o) => s + (o.total_cobrado || 0), 0);
+  // Service COBRADO en el período (sin recargos, igual que la ganancia): lo que entró de plata, sea cuando sea que se entregó el equipo.
+  //  1) lo que pagó al retirar el equipo (entregas del período),
+  //  2) los anticipos y los cobros de cuenta corriente del período que se aplicaron a un service (a cada cobro se le calcula a qué
+  //     venta o service fue, igual que en el Fichero: lo que indicó quien cobró y, si no, a lo más viejo).
+  // Los servicios no crean ventas, así que no se repite nada de "Ventas".
+  const entregado = entregadas.reduce((s, o) => s + (+o.total_cobrado || 0) - (+o.recargo_entrega || 0), 0);
+  const sinPagado = entregadas.filter(o => o.pagado_entrega == null && o.forma_pago_entrega !== CUENTA_CORRIENTE);   // entregas viejas que no guardaron lo pagado
+  const antic = sinPagado.length ? await store.anticiposDeOrdenes(sinPagado.map(o => o.id)).catch(() => []) : [];
+  const alRetirar = entregadas.reduce((s, o) => s + (o.pagado_entrega != null ? (+o.pagado_entrega || 0) - (+o.recargo_entrega || 0)
+    : o.forma_pago_entrega === CUENTA_CORRIENTE ? 0 : Math.max((+o.total_cobrado || 0) - antic.filter(a => a.orden_id === o.id).reduce((t, a) => t - a.monto, 0), 0)), 0);
+  let porCuenta = 0, cobroIncompleto = !pagosCC;
+  if (pagosCC?.length) {
+    try {
+      const cids = [...new Set(pagosCC.map(p => p.cliente_id))];
+      const [movsCC, impsCC] = await Promise.all([store.ccMovimientosVarios(cids), store.ccImputacionesVarios(cids)]);
+      cids.forEach(cid => {
+        const mc = movsCC.filter(m => m.cliente_id === cid), ids = new Set(mc.map(m => m.id));
+        const { aplicaciones } = deudaPorConcepto(mc, impsCC.filter(x => ids.has(x.pago_id)));
+        pagosCC.filter(p => p.cliente_id === cid).forEach(p => (aplicaciones[p.id] || []).forEach(a => { if (a.grupo?.startsWith('orden:')) porCuenta += a.monto; }));
+      });
+    } catch (e) { console.error(e); cobroIncompleto = true; }
+  }
+  const factService = alRetirar + porCuenta;
   const demora = entregadas.length ? entregadas.reduce((s, o) => s + (new Date(o.fecha_entrega) - new Date(o.fecha_ingreso)) / 86400000, 0) / entregadas.length : 0;
 
   view().innerHTML = `
@@ -5397,7 +5419,7 @@ ROUTES.reportes = async ({ q }) => {
   <div class="grid grid-4" style="margin-bottom:1rem">
     <div class="card kpi"><div class="label">Ventas</div><div class="value">${money(total)}</div><div class="sub">${vs.length} ventas · ticket promedio ${money(vs.length ? total / vs.length : 0)}</div></div>
     <div class="card kpi"><div class="label">Ganancia bruta estimada</div><div class="value">${money(total - recargos - costo)}</div><div class="sub">venta − costo de lo vendido${recargos ? ` · sin ${money(recargos)} de recargos` : ''}</div></div>
-    <div class="card kpi"><div class="label">Service cobrado</div><div class="value">${money(factService)}</div><div class="sub">${entregadas.length} entregadas · ${ingresadas.length} ingresadas</div></div>
+    <div class="card kpi"><div class="label" title="Plata que entró en el período por service (sin recargos): lo que se pagó al retirar el equipo, los anticipos y los cobros de cuenta corriente aplicados a un service. No incluye lo que quedó a cuenta corriente sin cobrar.">Service cobrado</div><div class="value">${money(factService)}</div><div class="sub">${entregadas.length} entregadas por ${money(entregado)} · ${ingresadas.length} ingresadas${cobroIncompleto ? ' · sin los cobros de cuenta corriente (no se pudieron consultar)' : ''}</div></div>
     <div class="card kpi"><div class="label">Demora promedio</div><div class="value">${demora.toFixed(1)} d</div><div class="sub">del ingreso a la entrega</div></div>
   </div>
   <div class="grid grid-2">

@@ -523,6 +523,7 @@ export const store = {
     return clone(Object.values(por).sort((a, b) => b.saldo - a.saldo));
   },
   async ccMovimientos(clienteId) { return clone(db.cc_movimientos.filter(m => m.cliente_id === +clienteId).reverse().map(m => ({ ...m, venta: m.venta_id ? { notas: byId('ventas', m.venta_id)?.notas || '' } : null, encargo: m.encargo_id ? { estado: byId('encargos', m.encargo_id)?.estado } : null }))); },
+  async ccPagosDesde(desdeISO) { return clone(db.cc_movimientos.filter(m => m.tipo === 'pago' && !m.anulado && String(m.fecha) >= desdeISO)); },
   async ccMovimientosVarios(ids) {
     const set = new Set(ids.map(Number));
     return clone(db.cc_movimientos.filter(m => set.has(m.cliente_id)).map(m => ({ ...m, venta: m.venta_id ? { notas: byId('ventas', m.venta_id)?.notas || '' } : null, encargo: m.encargo_id ? { estado: byId('encargos', m.encargo_id)?.estado } : null })));
