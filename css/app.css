@@ -462,3 +462,11 @@ a.chip { text-decoration: none; color: inherit; }
   .tbl-usuarios td { padding: .15rem 0 !important; border: 0 !important; text-align: left !important; width: 100% !important; }
   .tbl-usuarios select.input { width: 100%; margin-top: .3rem; }
 }
+
+/* Emitir en ARCA, en el celular: la descripción de cada línea va arriba, a todo el ancho; abajo cantidad × precio, subtotal y ✕ */
+@media (max-width: 600px) {
+  .ae-linea { flex-wrap: wrap; padding: .3rem 0 .4rem; border-bottom: 1px dashed var(--line); }
+  .ae-linea .ae-desc { flex: 1 1 100% !important; }
+  .ae-linea .ae-precio { flex: 1 1 0; width: auto !important; min-width: 0; }
+  .ae-linea .ae-sub { min-width: 0 !important; }
+}

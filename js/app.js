@@ -2718,12 +2718,12 @@ function emitirArcaModal(items, clientes, emisores, emisoresTodos, onDone) {
   const pintarDet = x => {
     const celda = $(`#ae-det-${x.clave}`, m.el), ls = lineasDe[x.clave];
     if (!ls) return;
-    celda.innerHTML = ls.map((l, i) => `<div style="display:flex;gap:.35rem;align-items:center;margin:.15rem 0">
-        <input class="input" data-det="${x.clave}" data-i="${i}" data-campo="desc" value="${esc(l.desc)}" maxlength="200" placeholder="Descripción" style="flex:1;min-width:0;padding:.3rem .5rem;font-size:.85rem">
+    celda.innerHTML = ls.map((l, i) => `<div class="ae-linea" style="display:flex;gap:.35rem;align-items:center;margin:.15rem 0">
+        <input class="input ae-desc" data-det="${x.clave}" data-i="${i}" data-campo="desc" value="${esc(l.desc)}" maxlength="200" placeholder="Descripción" style="flex:1;min-width:0;padding:.3rem .5rem;font-size:.85rem">
         <input class="input" data-det="${x.clave}" data-i="${i}" data-campo="cant" value="${+l.cant}" inputmode="decimal" title="Cantidad" style="width:3.6rem;padding:.3rem .4rem;font-size:.85rem;text-align:right">
         <span class="muted">×</span>
-        <input class="input" data-det="${x.clave}" data-i="${i}" data-campo="precio" value="${r2(+l.precio)}" inputmode="decimal" title="Precio unitario" style="width:6.5rem;padding:.3rem .4rem;font-size:.85rem;text-align:right">
-        <span class="num nowrap" data-sub="${x.clave}-${i}" style="min-width:5.8rem">${money(subDe(l))}</span>
+        <input class="input ae-precio" data-det="${x.clave}" data-i="${i}" data-campo="precio" value="${r2(+l.precio)}" inputmode="decimal" title="Precio unitario" style="width:6.5rem;padding:.3rem .4rem;font-size:.85rem;text-align:right">
+        <span class="num nowrap ae-sub" data-sub="${x.clave}-${i}" style="min-width:5.8rem">${money(subDe(l))}</span>
         <button class="btn sm" type="button" data-quitar="${x.clave}" data-i="${i}" title="Quitar esta línea" style="padding:.2rem .45rem">✕</button></div>`).join('')
       + `<button class="btn sm" type="button" data-agregar="${x.clave}" style="margin-top:.2rem">+ Línea</button>`;
     $(`[data-monto="${x.clave}"]`, m.el).textContent = money(totalDe(x));
