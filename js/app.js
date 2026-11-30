@@ -5404,7 +5404,7 @@ ROUTES.reportes = async ({ q }) => {
       : o.forma_pago_entrega === CUENTA_CORRIENTE ? 0 : Math.max((+o.total_cobrado || 0) - antic.filter(a => a.orden_id === o.id).reduce((t, a) => t - a.monto, 0), 0);
     sumarCobro(o.id, m); return s + m;
   }, 0);
-  let porCuenta = 0, cobroIncompleto = !pagosCC;
+  let porCuenta = 0, ventasCC = 0, cobroIncompleto = !pagosCC;
   if (pagosCC?.length) {
     try {
       const cids = [...new Set(pagosCC.map(p => p.cliente_id))];
@@ -5412,11 +5412,14 @@ ROUTES.reportes = async ({ q }) => {
       cids.forEach(cid => {
         const mc = movsCC.filter(m => m.cliente_id === cid), ids = new Set(mc.map(m => m.id));
         const { aplicaciones } = deudaPorConcepto(mc, impsCC.filter(x => ids.has(x.pago_id)));
-        pagosCC.filter(p => p.cliente_id === cid).forEach(p => (aplicaciones[p.id] || []).forEach(a => { if (a.grupo?.startsWith('orden:')) { porCuenta += a.monto; sumarCobro(+a.grupo.slice(6), a.monto); } }));
+        pagosCC.filter(p => p.cliente_id === cid).forEach(p => (aplicaciones[p.id] || []).forEach(a => { if (a.grupo?.startsWith('orden:')) { porCuenta += a.monto; sumarCobro(+a.grupo.slice(6), a.monto); } else if (/^(venta|encargo):/.test(a.grupo || '')) ventasCC += a.monto; }));
       });
     } catch (e) { console.error(e); cobroIncompleto = true; }
   }
   const factService = alRetirar + porCuenta;
+  const alVender = vs.reduce((s, v) => s + (v.pagos?.length ? v.pagos : [{ forma_pago: v.forma_pago, monto: +v.total, recargo: +v.recargo || 0 }])
+    .filter(p => p.forma_pago !== CUENTA_CORRIENTE).reduce((t, p) => t + (+p.monto || 0) - (+p.recargo || 0), 0), 0);
+  const ventasCobradas = alVender + ventasCC;
   // Productos (con su costo) y mano de obra de cada orden: los ítems con producto del inventario son productos/componentes; el resto del
   // total (trabajo, ítems sueltos, ajustes) es mano de obra y otros. Si se cobró menos que la suma de los ítems, se reparte parejo.
   // El costo es el costo actual de cada producto (igual que en las ventas y que en el armador).
@@ -5447,16 +5450,17 @@ ROUTES.reportes = async ({ q }) => {
     f.cob += m * fp; sv.mano.cob += m * (1 - fp);
   });
   const gananciaService = sv.rep.ent + sv.nuevo.ent + sv.mano.ent - sv.rep.costo - sv.nuevo.costo;
+  const gananciaTotal = total - recargos - costo + gananciaService;
   const top = Object.values(acumTop).sort((a, b) => b.total - a.total).slice(0, 10);
-  const demora = entregadas.length ? entregadas.reduce((s, o) => s + (new Date(o.fecha_entrega) - new Date(o.fecha_ingreso)) / 86400000, 0) / entregadas.length : 0;
 
   view().innerHTML = `
   <div class="page-head"><h1>Reportes</h1><div class="actions">${[7, 30, 90, 365].map(d => `<a class="chip ${d === dias ? 'active' : ''}" href="#/reportes?dias=${d}">${d === 365 ? 'Último año' : `Últimos ${d} días`}</a>`).join('')}</div></div>
-  <div class="grid grid-4" style="margin-bottom:1rem">
-    <div class="card kpi"><div class="label">Ventas</div><div class="value">${money(total)}</div><div class="sub">${vs.length} ventas · ticket promedio ${money(vs.length ? total / vs.length : 0)}</div></div>
-    <div class="card kpi"><div class="label">Ganancia bruta estimada</div><div class="value">${money(total - recargos - costo + gananciaService)}</div><div class="sub">ventas ${money(total - recargos - costo)} + service ${money(gananciaService)}${recargos ? ` · sin ${money(recargos)} de recargos` : ''}</div></div>
-    <div class="card kpi"><div class="label" title="Plata que entró en el período por service (sin recargos): lo que se pagó al retirar el equipo, los anticipos y los cobros de cuenta corriente aplicados a un service. No incluye lo que quedó a cuenta corriente sin cobrar.">Service cobrado</div><div class="value">${money(factService)}</div><div class="sub">${entregadas.length} entregadas por ${money(entregado)} · ${ingresadas.length} ingresadas${cobroIncompleto ? ' · sin los cobros de cuenta corriente (no se pudieron consultar)' : ''}</div></div>
-    <div class="card kpi"><div class="label">Demora promedio</div><div class="value">${demora.toFixed(1)} d</div><div class="sub">del ingreso a la entrega</div></div>
+  <div class="grid grid-5" style="margin-bottom:1rem">
+    <div class="card kpi"><div class="label" title="Todo lo vendido en el período en Vender (sin recargos), esté cobrado o a cuenta corriente.">Total ventas</div><div class="value">${money(total - recargos)}</div><div class="sub">${vs.length} ventas · ticket promedio ${money(vs.length ? (total - recargos) / vs.length : 0)}${recargos ? ` · sin ${money(recargos)} de recargos` : ''}</div></div>
+    <div class="card kpi"><div class="label" title="Plata que entró en el período por ventas (sin recargos): lo pagado al vender, más los anticipos de encargos y los cobros de cuenta corriente aplicados a una venta.">Ventas cobradas</div><div class="value">${money(ventasCobradas)}</div><div class="sub">al vender ${money(alVender)} · cobros posteriores ${money(ventasCC)}${cobroIncompleto ? ' · sin los cobros de cuenta corriente (no se pudieron consultar)' : ''}</div></div>
+    <div class="card kpi"><div class="label" title="Equipos entregados en el período (sin recargos), esté cobrado o a cuenta corriente.">Total service</div><div class="value">${money(entregado)}</div><div class="sub">${entregadas.length} entregadas · ${ingresadas.length} ingresadas</div></div>
+    <div class="card kpi"><div class="label" title="Plata que entró en el período por service (sin recargos): lo que se pagó al retirar el equipo, los anticipos y los cobros de cuenta corriente aplicados a un service. No incluye lo que quedó a cuenta corriente sin cobrar.">Service cobrado</div><div class="value">${money(factService)}</div><div class="sub">al retirar ${money(alRetirar)} · anticipos y cobros ${money(porCuenta)}${cobroIncompleto ? ' · sin los cobros de cuenta corriente (no se pudieron consultar)' : ''}</div></div>
+    <div class="card kpi kpi-destacado"><div class="label" title="Ganancia de lo vendido y entregado en el período: ingresos (sin recargos) menos el costo de los productos. La mano de obra no tiene costo. Es lo vendido y entregado, no lo cobrado.">Ganancia bruta estimada</div><div class="value">${money(gananciaTotal)}</div><div class="sub">ventas ${money(total - recargos - costo)} + service ${money(gananciaService)}${(total - recargos + entregado) > 0 ? ` · ${Math.round(gananciaTotal / (total - recargos + entregado) * 100)}% de lo vendido y entregado` : ''}</div></div>
   </div>
   <div class="card card-pad" style="margin-bottom:1rem"><h2>Service: productos y mano de obra</h2>
     ${serviceSinDetalle ? '<p class="small muted">No se pudo consultar el detalle de las órdenes.</p>' : `<table class="tbl"><thead><tr><th></th><th class="num">Entregado</th><th class="num">Costo</th><th class="num">Ganancia</th><th class="num">Cobrado</th></tr></thead><tbody>

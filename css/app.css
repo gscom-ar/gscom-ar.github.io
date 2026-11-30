@@ -104,9 +104,14 @@ main { max-width: 1640px; width: 100%; margin: 0 auto; padding: 1.5rem 1.25rem 4
 .grid-4 { grid-template-columns: repeat(4, minmax(0,1fr)); }
 .grid-3 { grid-template-columns: repeat(3, minmax(0,1fr)); }
 .grid-2 { grid-template-columns: repeat(2, minmax(0,1fr)); }
+.grid-5 { grid-template-columns: repeat(5, minmax(0,1fr)); }
+/* tarjeta que resalta entre las demás (ej: la ganancia en Reportes) */
+.kpi-destacado { background: var(--accent); border-color: var(--accent); color: #fff; }
+.kpi.kpi-destacado .label, .kpi.kpi-destacado .sub { color: rgba(255,255,255,.85); }
 .split { display: grid; grid-template-columns: minmax(0,1.6fr) minmax(320px,1fr); gap: 1rem; align-items: start; }
-@media (max-width: 960px) { .grid-4 { grid-template-columns: repeat(2, minmax(0,1fr)); } .grid-3, .split { grid-template-columns: minmax(0,1fr); } }
-@media (max-width: 560px) { .grid-4, .grid-2 { grid-template-columns: minmax(0,1fr); } main { padding: 1rem 16px 4rem; } }
+@media (max-width: 1280px) { .grid-5 { grid-template-columns: repeat(3, minmax(0,1fr)); } .grid-5 > .kpi-destacado { grid-column: span 2; } }
+@media (max-width: 960px) { .grid-5 > .kpi-destacado { grid-column: 1 / -1; } .grid-4, .grid-5 { grid-template-columns: repeat(2, minmax(0,1fr)); } .grid-3, .split { grid-template-columns: minmax(0,1fr); } }
+@media (max-width: 560px) { .grid-5 > .kpi-destacado { grid-column: auto; } .grid-4, .grid-5, .grid-2 { grid-template-columns: minmax(0,1fr); } main { padding: 1rem 16px 4rem; } }
 
 .kpi { padding: 1rem 1.1rem; }
 .kpi .label { color: var(--muted); font-size: .82rem; }
@@ -261,7 +266,8 @@ dl.kv dt { color: var(--muted); }
   .chips::-webkit-scrollbar { display: none; }
   .chips > * { flex: 0 0 auto; }
   /* indicadores de a dos */
-  .grid-4:has(> .kpi), .grid-3:has(> .kpi), .grid-2:has(> .kpi) { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .6rem; }
+  .grid-4:has(> .kpi), .grid-5:has(> .kpi), .grid-3:has(> .kpi), .grid-2:has(> .kpi) { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .6rem; }
+  .grid-5 > .kpi-destacado { grid-column: 1 / -1; }
   .kpi { padding: .8rem .9rem; }
   .kpi .value { font-size: 1.3rem; }
   .page-head .actions .btn { padding: .45rem .7rem; font-size: .88rem; }
