@@ -1,6 +1,10 @@
-import { store, ESTADOS, estadoInfo, tipoOrden, FORMAS_PAGO, FORMAS_COBRO, CUENTA_CORRIENTE, TIPOS_EQUIPO, CONDICIONES_IVA, resetDemo } from './store.js';
-import { AYUDA, AYUDA_ACTUALIZADA, temaDePantalla } from './ayuda.js';
-import { GRANULARIDADES, generarPeriodos, granularidadLegible, indiceDe, dibujarColumnas, dibujarLinea, pesos } from './graficos.js?v=1';
+// Todos los módulos se piden con el mismo número de versión que app.js (el ?v=N de index.html): así una actualización nunca
+// mezcla archivos nuevos con copias viejas que el navegador tenía guardadas.
+const VERSION = new URL(import.meta.url).searchParams.get('v');
+const modulo = f => import(VERSION ? `${f}?v=${VERSION}` : f);
+const { store, ESTADOS, estadoInfo, tipoOrden, FORMAS_PAGO, FORMAS_COBRO, CUENTA_CORRIENTE, TIPOS_EQUIPO, CONDICIONES_IVA, resetDemo } = await modulo('./store.js');
+const { AYUDA, AYUDA_ACTUALIZADA, temaDePantalla } = await modulo('./ayuda.js');
+const { GRANULARIDADES, generarPeriodos, granularidadLegible, indiceDe, dibujarColumnas, dibujarLinea, pesos } = await modulo('./graficos.js');
 
 // =====================================================================
 // Utilidades

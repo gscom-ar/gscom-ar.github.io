@@ -277,6 +277,14 @@ dl.kv dt { color: var(--muted); }
 .gr-filtros .input { width: auto; padding: .35rem .55rem; }
 .gr-grupo { display: flex; align-items: center; gap: .5rem; }
 .gr-grupo .chips { margin: 0; }
+/* celular: cada filtro ocupa su renglón y no se pasa del ancho; si "Agrupar" no entra, la app lo cambia por un desplegable (menusMovil) */
+@media (max-width: 600px) {
+  .gr-filtros { gap: .6rem; }
+  .gr-filtros > *, .gr-grupo { max-width: 100%; min-width: 0; }
+  .gr-grupo { width: 100%; }
+  .gr-grupo .chips { flex: 1; min-width: 0; }
+  .gr-grupo .chips-sel { margin: 0; flex: 1; min-width: 0; }
+}
 /* ---------- Impresión ---------- */
 #print-area { display: none; }
 /* desplegables que reemplazan filtros y botones en el celular (ver menusMovil en app.js) */
