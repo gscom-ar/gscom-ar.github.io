@@ -524,6 +524,7 @@ export const store = {
   },
   async ccMovimientos(clienteId) { return clone(db.cc_movimientos.filter(m => m.cliente_id === +clienteId).reverse().map(m => ({ ...m, venta: m.venta_id ? { notas: byId('ventas', m.venta_id)?.notas || '' } : null, encargo: m.encargo_id ? { estado: byId('encargos', m.encargo_id)?.estado } : null }))); },
   async itemsDeOrdenes(ids) { const set = new Set(ids.map(Number)); return clone(db.orden_items.filter(i => set.has(i.orden_id))); },
+  async ccMovimientosResumen() { return clone(db.cc_movimientos.map(m => ({ cliente_id: m.cliente_id, fecha: m.fecha, monto: m.monto }))); },
   async ccPagosDesde(desdeISO) { return clone(db.cc_movimientos.filter(m => m.tipo === 'pago' && !m.anulado && String(m.fecha) >= desdeISO)); },
   async ccMovimientosVarios(ids) {
     const set = new Set(ids.map(Number));

@@ -523,6 +523,8 @@ export const store = {
       r = r.concat(await todas(() => sb.from('orden_items').select('id, orden_id, producto_id, descripcion, cantidad, precio_unitario').in('orden_id', ids.slice(i, i + 100)).order('id')));
     return r;
   },
+  // Todos los movimientos de cuenta corriente (solo cliente, fecha y monto): para ver cómo evoluciona la deuda de los clientes
+  async ccMovimientosResumen() { return todas(() => sb.from('cc_movimientos').select('cliente_id, fecha, monto').order('id'), 200000); },
   // Lo mismo para varios clientes juntos (el Fichero calcula desde cuándo debe cada uno)
   async ccMovimientosVarios(ids) {
     let r = [];

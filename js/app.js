@@ -1,5 +1,6 @@
 import { store, ESTADOS, estadoInfo, tipoOrden, FORMAS_PAGO, FORMAS_COBRO, CUENTA_CORRIENTE, TIPOS_EQUIPO, CONDICIONES_IVA, resetDemo } from './store.js';
 import { AYUDA, AYUDA_ACTUALIZADA, temaDePantalla } from './ayuda.js';
+import { GRANULARIDADES, generarPeriodos, granularidadLegible, indiceDe, dibujarColumnas, dibujarLinea, pesos } from './graficos.js?v=1';
 
 // =====================================================================
 // Utilidades
@@ -214,7 +215,7 @@ const NAV = [
   ['clientes', 'Clientes', '👥', 'dia'], ['fichero', 'Fichero', '📒', 'dia'], ['facturas', 'Facturas', '🧾', 'dia'],
   ['productos', 'Productos', '🏷️', 'mercaderia'], ['encargos', 'Encargos', '📦', 'mercaderia'], ['pedidos', 'Pedidos', '📝', 'mercaderia'],
   ['compras', 'Compras', '📥', 'mercaderia'], ['proveedores', 'Proveedores', '🚚', 'mercaderia'],
-  ['reportes', 'Reportes', '📊', 'negocio'], ['tienda', 'Tienda', '🌐', 'negocio'],
+  ['reportes', 'Reportes', '📊', 'negocio'], ['graficos', 'Gráficos', '📈', 'negocio'], ['tienda', 'Tienda', '🌐', 'negocio'],
   ['ajustes', 'Ajustes', '⚙️', 'admin'],
 ];
 const nombreNav = r => NAV.find(n => n[0] === r)?.[1];
@@ -5475,6 +5476,196 @@ ROUTES.reportes = async ({ q }) => {
       ${porPago.map(([f, v]) => `<div style="margin-bottom:.7rem"><div class="row small"><span>${f}</span><span class="right">${money(v)}</span></div>
         <div style="height:8px;background:#eef0f3;border-radius:4px;margin-top:.25rem"><div style="height:100%;width:${(v / maxPago * 100).toFixed(1)}%;background:var(--accent);border-radius:4px"></div></div></div>`).join('')}</div>
   </div>`;
+};
+
+// =====================================================================
+// GRÁFICOS: cómo viene el negocio período a período (diario, semanal, mensual, trimestral, anual).
+// Mismos criterios que Reportes: ventas y service sin recargos; "facturado" = lo vendido y entregado en el período;
+// "cobrado" = plata que entró (al vender / al retirar, anticipos y cobros de cuenta corriente aplicados a cada cosa);
+// ganancia = ingresos menos el costo actual de los productos (la mano de obra no tiene costo).
+// =====================================================================
+const GRAF_RANGOS = [['30d', 'Últimos 30 días'], ['90d', 'Últimos 90 días'], ['6m', 'Últimos 6 meses'], ['12m', 'Últimos 12 meses'], ['24m', 'Últimos 2 años'], ['anio', 'Este año'], ['todo', 'Todo el historial'], ['pers', 'Personalizado…']];
+const GRAF_G_DEFECTO = { '30d': 'dia', '90d': 'sem', '6m': 'mes', '12m': 'mes', '24m': 'mes', anio: 'mes', todo: 'tri', pers: 'mes' };
+const finDelDia = d => { const x = new Date(d); x.setHours(23, 59, 59, 999); return x; };
+const fechaIso = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+const fechaDeIso = s => { const [y, m, d] = String(s || '').split('-').map(Number); return y ? new Date(y, m - 1, d) : null; };
+function rangoGraficos(r, q) {
+  const hoy = new Date(); hoy.setHours(0, 0, 0, 0);
+  const mesesAtras = n => new Date(hoy.getFullYear(), hoy.getMonth() - n, 1);
+  const hasta = finDelDia(hoy);
+  if (r === '30d') return { desde: new Date(hoy.getFullYear(), hoy.getMonth(), hoy.getDate() - 29), hasta };
+  if (r === '90d') return { desde: new Date(hoy.getFullYear(), hoy.getMonth(), hoy.getDate() - 89), hasta };
+  if (r === '6m') return { desde: mesesAtras(5), hasta };
+  if (r === '12m') return { desde: mesesAtras(11), hasta };
+  if (r === '24m') return { desde: mesesAtras(23), hasta };
+  if (r === 'anio') return { desde: new Date(hoy.getFullYear(), 0, 1), hasta };
+  if (r === 'todo') return { desde: new Date(2000, 0, 1), hasta };
+  let d = fechaDeIso(q.get('d')) || mesesAtras(11), h = finDelDia(fechaDeIso(q.get('h')) || hoy);
+  if (d > h) [d, h] = [new Date(h.getFullYear(), h.getMonth(), h.getDate()), finDelDia(d)];
+  return { desde: d, hasta: h };
+}
+
+let cacheGraficos = null;
+// Todo lo que se necesita para armar las series, como "hechos con fecha" (así se agrupan después por el período que se elija)
+async function datosGraficos(desde, hasta) {
+  const clave = `${desde.getTime()}|${hasta.getTime()}`;
+  if (cacheGraficos?.clave === clave && Date.now() - cacheGraficos.t < 120000) return cacheGraficos.datos;
+  const iso = desde.toISOString();
+  const [ventas, ordenes, productos, pagosCC, items, movs] = await Promise.all([store.ventas(), store.ordenes(), store.productos(),
+    store.ccPagosDesde(iso).catch(() => null), store.itemsVendidos(iso), store.ccMovimientosResumen().catch(() => null)]);
+  const t0 = desde.getTime(), t1 = hasta.getTime();
+  const enRango = f => { const t = new Date(f).getTime(); return t >= t0 && t <= t1; };
+  const costoProd = new Map(productos.map(p => [p.id, +p.precio_costo || 0]));
+  const costoVenta = new Map();
+  items.forEach(i => costoVenta.set(i.venta_id, (costoVenta.get(i.venta_id) || 0) + i.cantidad * (costoProd.get(i.producto_id) || 0)));
+  const vs = ventas.filter(v => !v.anulada && enRango(v.fecha));
+  const ventasEv = vs.map(v => ({ fecha: v.fecha, neto: v.total - (+v.recargo || 0), costo: costoVenta.get(v.id) || 0 }));
+  const cobros = [];
+  // ventas: lo pagado al vender (sin recargos)
+  vs.forEach(v => {
+    const m = (v.pagos?.length ? v.pagos : [{ forma_pago: v.forma_pago, monto: +v.total, recargo: +v.recargo || 0 }])
+      .filter(p => p.forma_pago !== CUENTA_CORRIENTE).reduce((t, p) => t + (+p.monto || 0) - (+p.recargo || 0), 0);
+    if (m) cobros.push({ fecha: v.fecha, monto: m, rubro: 'venta' });
+  });
+  // service: lo pagado al retirar el equipo (sin recargos)
+  const entregadas = ordenes.filter(o => o.fecha_entrega && enRango(o.fecha_entrega));
+  const sinPagado = entregadas.filter(o => o.pagado_entrega == null && o.forma_pago_entrega !== CUENTA_CORRIENTE);
+  const antic = sinPagado.length ? await store.anticiposDeOrdenes(sinPagado.map(o => o.id)).catch(() => []) : [];
+  entregadas.forEach(o => {
+    const m = o.pagado_entrega != null ? (+o.pagado_entrega || 0) - (+o.recargo_entrega || 0)
+      : o.forma_pago_entrega === CUENTA_CORRIENTE ? 0 : Math.max((+o.total_cobrado || 0) - antic.filter(a => a.orden_id === o.id).reduce((t, a) => t - a.monto, 0), 0);
+    if (m) cobros.push({ fecha: o.fecha_entrega, monto: m, rubro: 'service' });
+  });
+  // cobros de cuenta corriente y anticipos: a qué venta o service se aplicó cada uno (igual que en el Fichero)
+  let cobroIncompleto = !pagosCC;
+  const pagos = (pagosCC || []).filter(p => enRango(p.fecha));
+  if (pagos.length) {
+    try {
+      const cids = [...new Set(pagos.map(p => p.cliente_id))];
+      const [movsCC, impsCC] = await Promise.all([store.ccMovimientosVarios(cids), store.ccImputacionesVarios(cids)]);
+      cids.forEach(cid => {
+        const mc = movsCC.filter(m => m.cliente_id === cid), ids = new Set(mc.map(m => m.id));
+        const { aplicaciones } = deudaPorConcepto(mc, impsCC.filter(x => ids.has(x.pago_id)));
+        pagos.filter(p => p.cliente_id === cid).forEach(p => (aplicaciones[p.id] || []).forEach(a => {
+          if (a.grupo?.startsWith('orden:')) cobros.push({ fecha: p.fecha, monto: a.monto, rubro: 'service' });
+          else if (/^(venta|encargo):/.test(a.grupo || '')) cobros.push({ fecha: p.fecha, monto: a.monto, rubro: 'venta' });
+        }));
+      });
+    } catch (e) { console.error(e); cobroIncompleto = true; }
+  }
+  // service entregado: total sin recargos y costo de los productos de cada orden
+  let itemsOrd = [];
+  try { itemsOrd = entregadas.length ? await store.itemsDeOrdenes(entregadas.map(o => o.id)) : []; } catch (e) { console.error(e); cobroIncompleto = true; }
+  const serviceEv = entregadas.map(o => ({
+    fecha: o.fecha_entrega, base: (+o.total_cobrado || 0) - (+o.recargo_entrega || 0),
+    costo: itemsOrd.filter(i => i.orden_id === o.id && i.producto_id).reduce((t, i) => t + i.cantidad * (costoProd.get(i.producto_id) || 0), 0),
+  }));
+  const fechas = [...ventasEv, ...serviceEv].map(e => new Date(e.fecha).getTime());
+  const datos = { ventasEv, serviceEv, cobros, movs, cobroIncompleto, truncado: ventas.length >= 5000 || ordenes.length >= 3000, primera: fechas.length ? new Date(Math.min(...fechas)) : null };
+  cacheGraficos = { clave, t: Date.now(), datos };
+  return datos;
+}
+
+// Deuda de clientes al cierre de cada período: suma de lo que debe cada cliente que debe (igual que el total del Fichero)
+function deudaAlCierre(movs, periodos) {
+  const orden = movs.map(m => [new Date(m.fecha).getTime(), m.cliente_id, +m.monto]).sort((a, b) => a[0] - b[0]);
+  const saldo = new Map(); let pos = 0, k = 0; const out = [];
+  for (const p of periodos) {
+    while (k < orden.length && orden[k][0] < p.t1) {
+      const [, c, m] = orden[k++], antes = saldo.get(c) || 0, ahora = antes + m;
+      saldo.set(c, ahora); pos += Math.max(ahora, 0) - Math.max(antes, 0);
+    }
+    out.push(Math.round(pos * 100) / 100);
+  }
+  return out;
+}
+function seriesGraficos(d, periodos) {
+  const z = () => periodos.map(() => 0), S = { vVentas: z(), vService: z(), cVentas: z(), cService: z(), gan: z() };
+  const sumar = (arr, fecha, m) => { const i = indiceDe(periodos, fecha); if (i >= 0) arr[i] += m; };
+  d.ventasEv.forEach(e => { sumar(S.vVentas, e.fecha, e.neto); sumar(S.gan, e.fecha, e.neto - e.costo); });
+  d.serviceEv.forEach(e => { sumar(S.vService, e.fecha, e.base); sumar(S.gan, e.fecha, e.base - e.costo); });
+  d.cobros.forEach(c => sumar(c.rubro === 'venta' ? S.cVentas : S.cService, c.fecha, c.monto));
+  S.deuda = d.movs ? deudaAlCierre(d.movs, periodos) : null;
+  return S;
+}
+
+ROUTES.graficos = async ({ q }) => {
+  const r = GRAF_RANGOS.some(x => x[0] === q.get('r')) ? q.get('r') : '12m';
+  let g = GRANULARIDADES.some(x => x[0] === q.get('g')) ? q.get('g') : GRAF_G_DEFECTO[r];
+  let vista = q.get('v') === 'tabla' ? 'tabla' : 'graf';
+  const rango = rangoGraficos(r, q);
+  const url = (c = {}) => '#/graficos?' + new URLSearchParams({ r, g, v: vista, ...(r === 'pers' ? { d: fechaIso(rango.desde), h: fechaIso(rango.hasta) } : {}), ...c });
+  view().innerHTML = `
+  <div class="page-head"><div><h1>Gráficos</h1><div class="small muted">Cómo viene el negocio, período a período. Mismos criterios que <a href="#/reportes">Reportes</a>.</div></div></div>
+  <div class="gr-filtros">
+    <label class="small">Período <select class="input" id="gr-r">${GRAF_RANGOS.map(([k, l]) => `<option value="${k}" ${k === r ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
+    <span id="gr-pers" ${r === 'pers' ? '' : 'hidden'}><label class="small">Desde <input class="input" type="date" id="gr-d" value="${fechaIso(rango.desde)}"></label>
+      <label class="small">Hasta <input class="input" type="date" id="gr-h" value="${fechaIso(rango.hasta)}"></label></span>
+    <div class="gr-grupo"><span class="small muted">Agrupar</span><div class="chips" id="gr-g">${GRANULARIDADES.map(([k, l]) => `<button class="chip" data-g="${k}">${l}</button>`).join('')}</div></div>
+    <div class="gr-grupo"><span class="small muted">Ver</span><div class="chips" id="gr-v"><button class="chip" data-v="graf">Gráficos</button><button class="chip" data-v="tabla">Tabla</button></div></div>
+  </div>
+  <div id="gr-cuerpo" style="opacity:.55"><div class="card card-pad muted small">Cargando…</div></div>`;
+  $('#gr-r').onchange = e => { if (e.target.value === 'pers') { $('#gr-pers').hidden = false; return; } go(url({ r: e.target.value, g: GRAF_G_DEFECTO[e.target.value] })); };
+  const aplicarFechas = () => { const d = $('#gr-d').value, h = $('#gr-h').value; if (d && h) go(url({ r: 'pers', d, h })); };
+  $('#gr-d').onchange = aplicarFechas; $('#gr-h').onchange = aplicarFechas;
+  const datos = await datosGraficos(rango.desde, rango.hasta);
+  const desde = r === 'todo' && datos.primera ? datos.primera : rango.desde;
+  const cuerpo = $('#gr-cuerpo'); if (!cuerpo) return;
+
+  const pintar = () => {
+    $$('#gr-g .chip').forEach(b => b.classList.toggle('active', b.dataset.g === g));
+    $$('#gr-v .chip').forEach(b => b.classList.toggle('active', b.dataset.v === vista));
+    const gEf = granularidadLegible(desde, rango.hasta, g);
+    const periodos = generarPeriodos(desde, rango.hasta, gEf);
+    const S = seriesGraficos(datos, periodos);
+    const suma = a => a.reduce((s, x) => s + x, 0);
+    const fact = suma(S.vVentas) + suma(S.vService), cob = suma(S.cVentas) + suma(S.cService), gan = suma(S.gan);
+    const deudaFin = S.deuda ? S.deuda[S.deuda.length - 1] : null;
+    const vacio = !fact && !cob;
+    const avisos = [
+      gEf !== g ? `Se muestra por ${GRANULARIDADES.find(x => x[0] === gEf)[1].toLowerCase()} para que se lea bien (con tantos períodos no entran las columnas).` : '',
+      periodos.some(p => p.parcial) ? 'El primero y el último período pueden estar incompletos (se marcan en la ventanita al pasar el mouse).' : '',
+      datos.truncado ? 'Hay mucho historial: puede faltar lo más viejo.' : '',
+      datos.cobroIncompleto ? 'No se pudieron consultar todos los cobros de cuenta corriente: "Cobrado" puede estar incompleto.' : '',
+    ].filter(Boolean);
+    const kpi = (t, v, s, tit) => `<div class="card kpi"><div class="label" title="${esc(tit)}">${t}</div><div class="value">${v}</div><div class="sub">${s}</div></div>`;
+    const tarjetas = `<div class="grid grid-4" style="margin-bottom:1rem">
+      ${kpi('Facturado', pesos(fact), `ventas ${pesos(suma(S.vVentas))} + service ${pesos(suma(S.vService))}`, 'Lo vendido y entregado en el período, sin recargos, esté cobrado o a cuenta corriente.')}
+      ${kpi('Cobrado', pesos(cob), `ventas ${pesos(suma(S.cVentas))} + service ${pesos(suma(S.cService))}`, 'Plata que entró en el período por ventas y por service (sin recargos).')}
+      ${kpi('Ganancia bruta', pesos(gan), fact > 0 ? `${Math.round(gan / fact * 100)}% de lo facturado` : '—', 'Ingresos menos el costo actual de los productos. La mano de obra no tiene costo.')}
+      ${kpi('Deuda de clientes', deudaFin == null ? '—' : pesos(deudaFin), 'al cierre del período (cuenta corriente)', 'Lo que deben los clientes que deben, igual que el total del Fichero.')}</div>`;
+    if (vista === 'tabla') {
+      const fila = (p, i) => `<tr><td class="nowrap">${esc(gEf === 'dia' ? p.ini.toLocaleDateString('es-AR') : p.larga)}${p.parcial ? ' <span class="small muted">(incompleto)</span>' : ''}</td><td class="num">${pesos(S.vVentas[i])}</td><td class="num">${pesos(S.vService[i])}</td><td class="num"><b>${pesos(S.vVentas[i] + S.vService[i])}</b></td>
+        <td class="num">${pesos(S.cVentas[i])}</td><td class="num">${pesos(S.cService[i])}</td><td class="num"><b>${pesos(S.cVentas[i] + S.cService[i])}</b></td>
+        <td class="num">${pesos(S.gan[i])}</td><td class="num">${S.vVentas[i] + S.vService[i] > 0 ? `${Math.round(S.gan[i] / (S.vVentas[i] + S.vService[i]) * 100)}%` : '—'}</td><td class="num">${S.deuda ? pesos(S.deuda[i]) : '—'}</td></tr>`;
+      cuerpo.innerHTML = `${avisos.map(a => `<p class="small muted" style="margin-bottom:.4rem">${esc(a)}</p>`).join('')}${tarjetas}
+        <div class="card tbl-wrap"><table class="tbl"><thead><tr><th>Período</th><th class="num">Ventas</th><th class="num">Service</th><th class="num">Facturado</th><th class="num">Ventas cobradas</th><th class="num">Service cobrado</th><th class="num">Cobrado</th><th class="num">Ganancia</th><th class="num">Margen</th><th class="num">Deuda al cierre</th></tr></thead>
+        <tbody>${periodos.map(fila).join('')}</tbody>
+        <tfoot><tr><td><b>Total</b></td><td class="num"><b>${pesos(suma(S.vVentas))}</b></td><td class="num"><b>${pesos(suma(S.vService))}</b></td><td class="num"><b>${pesos(fact)}</b></td><td class="num"><b>${pesos(suma(S.cVentas))}</b></td><td class="num"><b>${pesos(suma(S.cService))}</b></td><td class="num"><b>${pesos(cob)}</b></td><td class="num"><b>${pesos(gan)}</b></td><td class="num"><b>${fact > 0 ? `${Math.round(gan / fact * 100)}%` : '—'}</b></td><td class="num"><b>${deudaFin == null ? '—' : pesos(deudaFin)}</b></td></tr></tfoot></table></div>`;
+    } else {
+      const caja = (id, titulo, sub) => `<div class="card card-pad"><h2>${titulo}</h2><div class="small muted" style="margin:-.4rem 0 .5rem">${sub}</div><div id="${id}"></div></div>`;
+      cuerpo.innerHTML = `${avisos.map(a => `<p class="small muted" style="margin-bottom:.4rem">${esc(a)}</p>`).join('')}${tarjetas}${vacio ? '<div class="card card-pad muted">No hay movimientos en este período.</div>' : `
+        <div class="grid grid-2">
+          ${caja('gr-1', 'Facturado', 'Lo vendido y el service entregado, sin recargos')}
+          ${caja('gr-2', 'Cobrado', 'Plata que entró, sin recargos')}
+          ${caja('gr-3', 'Ganancia bruta', 'Ingresos menos el costo de los productos')}
+          ${caja('gr-4', 'Deuda de clientes', 'Cuenta corriente: lo que deben los clientes al cierre de cada período')}
+        </div>`}`;
+      if (!vacio) {
+        const nombrePer = GRANULARIDADES.find(x => x[0] === gEf)[1].toLowerCase();
+        dibujarColumnas($('#gr-1'), { periodos, series: [{ nombre: 'Ventas', color: 'var(--viz-1)', valores: S.vVentas }, { nombre: 'Service', color: 'var(--viz-2)', valores: S.vService }], totalNombre: 'Facturado', resumen: `Facturado por período (${nombrePer}): ventas y service` });
+        dibujarColumnas($('#gr-2'), { periodos, series: [{ nombre: 'Ventas cobradas', color: 'var(--viz-1)', valores: S.cVentas }, { nombre: 'Service cobrado', color: 'var(--viz-2)', valores: S.cService }], totalNombre: 'Cobrado', resumen: `Cobrado por período (${nombrePer}): ventas y service` });
+        dibujarColumnas($('#gr-3'), { periodos, series: [{ nombre: 'Ganancia', color: 'var(--viz-3)', valores: S.gan }], resumen: `Ganancia bruta por período (${nombrePer})`,
+          extras: i => { const f = S.vVentas[i] + S.vService[i]; return f > 0 ? [`${Math.round(S.gan[i] / f * 100)}% de lo facturado`] : []; } });
+        if (S.deuda) dibujarLinea($('#gr-4'), { periodos, serie: { nombre: 'Deuda', color: 'var(--viz-8)', valores: S.deuda }, resumen: `Deuda de clientes al cierre de cada período (${nombrePer})` });
+        else $('#gr-4').innerHTML = '<p class="small muted">No se pudo consultar la cuenta corriente.</p>';
+      }
+    }
+    cuerpo.style.opacity = '1';
+  };
+  $$('#gr-g .chip').forEach(b => b.onclick = () => { g = b.dataset.g; history.replaceState(null, '', url()); pintar(); });
+  $$('#gr-v .chip').forEach(b => b.onclick = () => { vista = b.dataset.v; history.replaceState(null, '', url()); pintar(); });
+  pintar();
 };
 
 // =====================================================================

@@ -6,7 +6,7 @@
 // la pena avisarlo, una línea en "Novedades" (arriba de todo, la más nueva primero).
 // =====================================================================
 
-export const AYUDA_ACTUALIZADA = '2026-11-29';
+export const AYUDA_ACTUALIZADA = '2026-11-30';
 
 export const AYUDA = [
   // ------------------------------------------------------------------ General
@@ -16,6 +16,8 @@ export const AYUDA = [
 <p>Lo último que se agregó o cambió en GScom, de lo más nuevo a lo más viejo.</p>
 <h3>Noviembre 2026</h3>
 <ul>
+  <li><b>Gráficos:</b> pantalla nueva, al lado de Reportes, con la evolución del negocio por período (diario, semanal, mensual, trimestral o anual): lo facturado, lo cobrado, la ganancia y la deuda de los clientes. También se puede ver como tabla. Ver <a href="#/ayuda/graficos">Gráficos</a>.</li>
+  <li><b>Reportes:</b> ahora muestra el total y lo cobrado de ventas y de service, y la ganancia incluye el service (productos con su costo y mano de obra).</li>
   <li><b>Facturar desde Vender:</b> en la venta, en Factura, la opción <b>Emitir en ARCA</b>: al cobrar se abre la Factura C con el detalle de la venta para revisarla y emitirla. También hay un botón <b>Emitir factura en ARCA</b> al registrar una venta pendiente de facturar.</li>
   <li><b>Menú nuevo:</b> a la izquierda y agrupado, como en Kioscos y Almacenes (se puede achicar; en el celular, botón ☰). El Inicio ahora es "Hoy", con tarjetas. Atajos de teclado para ir y volver entre el menú y la pantalla (Ctrl + ← / Ctrl + →, configurables).</li>
   <li><b>Verificar en ARCA:</b> botón en cada factura emitida que consulta en ARCA si figura autorizada y coincide.</li>
@@ -234,6 +236,17 @@ export const AYUDA = [
 <ul>
   <li>Ventas por forma de pago, productos más vendidos y ganancia bruta del período elegido (7, 30, 90 días o el último año).</li>
   <li>La ganancia bruta no cuenta los recargos por medio de pago.</li>
+</ul>`,
+  },
+  {
+    id: 'graficos', titulo: 'Gráficos', grupo: 'Negocio', pantalla: 'graficos',
+    html: `
+<ul>
+  <li>Muestra cómo viene el negocio período a período: <b>Facturado</b> (lo vendido y el service entregado), <b>Cobrado</b> (la plata que entró), <b>Ganancia bruta</b> y la <b>Deuda de clientes</b> (cuenta corriente) al cierre de cada período.</li>
+  <li><b>Período</b>: últimos 30 o 90 días, 6, 12 o 24 meses, este año, todo el historial o fechas a elección. <b>Agrupar</b>: diario, semanal, mensual, trimestral o anual. Si hay demasiados períodos para que se lea bien, pasa solo al siguiente más grande.</li>
+  <li>Pasá el mouse (o tocá) una columna para ver los valores de ese período. <b>Ver → Tabla</b> muestra los mismos números en una tabla.</li>
+  <li>Usa los mismos criterios que <a href="#/ayuda/reportes">Reportes</a>: todo sin recargos, y la ganancia usa el costo actual de los productos (la mano de obra no tiene costo). Es lo vendido y entregado, no lo cobrado.</li>
+  <li>El primer y el último período pueden estar incompletos (por ejemplo, el mes en curso).</li>
 </ul>`,
   },
   {
