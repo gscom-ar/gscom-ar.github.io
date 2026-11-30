@@ -516,6 +516,13 @@ export const store = {
   async ccPagosDesde(desdeISO) {
     return todas(() => sb.from('cc_movimientos').select('id, cliente_id, fecha, monto, tipo, anulado, orden_id').eq('tipo', 'pago').eq('anulado', false).gte('fecha', desdeISO).order('id'));
   },
+  // Ítems de varias órdenes de service juntas (para separar productos y mano de obra en Reportes)
+  async itemsDeOrdenes(ids) {
+    let r = [];
+    for (let i = 0; i < ids.length; i += 100)
+      r = r.concat(await todas(() => sb.from('orden_items').select('id, orden_id, producto_id, descripcion, cantidad, precio_unitario').in('orden_id', ids.slice(i, i + 100)).order('id')));
+    return r;
+  },
   // Lo mismo para varios clientes juntos (el Fichero calcula desde cuándo debe cada uno)
   async ccMovimientosVarios(ids) {
     let r = [];

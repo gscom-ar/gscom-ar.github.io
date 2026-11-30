@@ -5383,7 +5383,7 @@ ROUTES.reportes = async ({ q }) => {
   const total = vs.reduce((s, v) => s + v.total, 0);
   const recargos = vs.reduce((s, v) => s + (+v.recargo || 0), 0);   // recargo por medio de pago: es parte del total, pero no ganancia
   const costo = detalle.reduce((s, i) => s + i.cantidad * (productos.find(p => p.id === i.producto_id)?.precio_costo || 0), 0);
-  const top = Object.values(detalle.reduce((acc, i) => { const k = i.descripcion; acc[k] ??= { nombre: k, cant: 0, total: 0 }; acc[k].cant += i.cantidad; acc[k].total += i.subtotal; return acc; }, {})).sort((a, b) => b.total - a.total).slice(0, 10);
+  const acumTop = detalle.reduce((acc, i) => { const k = i.descripcion; acc[k] ??= { nombre: k, cant: 0, total: 0 }; acc[k].cant += i.cantidad; acc[k].total += i.subtotal; return acc; }, {});
   const partes = vs.flatMap(v => v.pagos?.length ? v.pagos.map(p => [p.forma_pago, +p.monto]) : [[v.forma_pago, +v.total]]);
   const porPago = FORMAS_COBRO.map(f => [f, partes.filter(([g]) => g === f).reduce((s, [, m]) => s + m, 0)]);
   const maxPago = Math.max(1, ...porPago.map(x => x[1]));
@@ -5397,8 +5397,13 @@ ROUTES.reportes = async ({ q }) => {
   const entregado = entregadas.reduce((s, o) => s + (+o.total_cobrado || 0) - (+o.recargo_entrega || 0), 0);
   const sinPagado = entregadas.filter(o => o.pagado_entrega == null && o.forma_pago_entrega !== CUENTA_CORRIENTE);   // entregas viejas que no guardaron lo pagado
   const antic = sinPagado.length ? await store.anticiposDeOrdenes(sinPagado.map(o => o.id)).catch(() => []) : [];
-  const alRetirar = entregadas.reduce((s, o) => s + (o.pagado_entrega != null ? (+o.pagado_entrega || 0) - (+o.recargo_entrega || 0)
-    : o.forma_pago_entrega === CUENTA_CORRIENTE ? 0 : Math.max((+o.total_cobrado || 0) - antic.filter(a => a.orden_id === o.id).reduce((t, a) => t - a.monto, 0), 0)), 0);
+  const cobradoOrden = new Map();   // orden → plata que entró en el período
+  const sumarCobro = (id, m) => cobradoOrden.set(id, (cobradoOrden.get(id) || 0) + m);
+  const alRetirar = entregadas.reduce((s, o) => {
+    const m = o.pagado_entrega != null ? (+o.pagado_entrega || 0) - (+o.recargo_entrega || 0)
+      : o.forma_pago_entrega === CUENTA_CORRIENTE ? 0 : Math.max((+o.total_cobrado || 0) - antic.filter(a => a.orden_id === o.id).reduce((t, a) => t - a.monto, 0), 0);
+    sumarCobro(o.id, m); return s + m;
+  }, 0);
   let porCuenta = 0, cobroIncompleto = !pagosCC;
   if (pagosCC?.length) {
     try {
@@ -5407,23 +5412,60 @@ ROUTES.reportes = async ({ q }) => {
       cids.forEach(cid => {
         const mc = movsCC.filter(m => m.cliente_id === cid), ids = new Set(mc.map(m => m.id));
         const { aplicaciones } = deudaPorConcepto(mc, impsCC.filter(x => ids.has(x.pago_id)));
-        pagosCC.filter(p => p.cliente_id === cid).forEach(p => (aplicaciones[p.id] || []).forEach(a => { if (a.grupo?.startsWith('orden:')) porCuenta += a.monto; }));
+        pagosCC.filter(p => p.cliente_id === cid).forEach(p => (aplicaciones[p.id] || []).forEach(a => { if (a.grupo?.startsWith('orden:')) { porCuenta += a.monto; sumarCobro(+a.grupo.slice(6), a.monto); } }));
       });
     } catch (e) { console.error(e); cobroIncompleto = true; }
   }
   const factService = alRetirar + porCuenta;
+  // Productos (con su costo) y mano de obra de cada orden: los ítems con producto del inventario son productos/componentes; el resto del
+  // total (trabajo, ítems sueltos, ajustes) es mano de obra y otros. Si se cobró menos que la suma de los ítems, se reparte parejo.
+  // El costo es el costo actual de cada producto (igual que en las ventas y que en el armador).
+  const idsOrdenes = [...new Set([...entregadas.map(o => o.id), ...cobradoOrden.keys()])];
+  let itemsOrd = [], serviceSinDetalle = false;
+  try { itemsOrd = idsOrdenes.length ? await store.itemsDeOrdenes(idsOrdenes) : []; } catch (e) { console.error(e); serviceSinDetalle = true; }
+  const ordPorId = new Map(ordenes.map(o => [o.id, o]));
+  const costoDe = i => +productos.find(p => p.id === i.producto_id)?.precio_costo || 0;
+  const repartoOrden = o => {
+    const its = itemsOrd.filter(i => i.orden_id === o.id);
+    const todos = its.reduce((t, i) => t + i.cantidad * i.precio_unitario, 0);
+    const base = o.total_cobrado != null ? (+o.total_cobrado || 0) - (+o.recargo_entrega || 0) : todos;
+    const k = todos > 0 ? Math.min(1, base / todos) : 0;
+    const prod = its.filter(i => i.producto_id);
+    const ingProd = prod.reduce((t, i) => t + i.cantidad * i.precio_unitario, 0) * k;
+    return { base, ingProd, resto: base - ingProd, costo: prod.reduce((t, i) => t + i.cantidad * costoDe(i), 0), prod, k };
+  };
+  const filaVacia = () => ({ ent: 0, costo: 0, cob: 0 });
+  const sv = { rep: filaVacia(), nuevo: filaVacia(), mano: filaVacia() };
+  entregadas.forEach(o => {
+    const r = repartoOrden(o), f = o.tipo === 'armado' ? sv.nuevo : sv.rep;
+    f.ent += r.ingProd; f.costo += r.costo; sv.mano.ent += r.resto;
+    r.prod.forEach(i => { const key = i.descripcion; acumTop[key] ??= { nombre: key, cant: 0, total: 0 }; acumTop[key].cant += +i.cantidad; acumTop[key].total += i.cantidad * i.precio_unitario * r.k; });
+  });
+  cobradoOrden.forEach((m, id) => {
+    const o = ordPorId.get(id); if (!o || !m) return;
+    const r = repartoOrden(o), fp = r.base > 0 ? Math.min(1, r.ingProd / r.base) : 0, f = o.tipo === 'armado' ? sv.nuevo : sv.rep;
+    f.cob += m * fp; sv.mano.cob += m * (1 - fp);
+  });
+  const gananciaService = sv.rep.ent + sv.nuevo.ent + sv.mano.ent - sv.rep.costo - sv.nuevo.costo;
+  const top = Object.values(acumTop).sort((a, b) => b.total - a.total).slice(0, 10);
   const demora = entregadas.length ? entregadas.reduce((s, o) => s + (new Date(o.fecha_entrega) - new Date(o.fecha_ingreso)) / 86400000, 0) / entregadas.length : 0;
 
   view().innerHTML = `
   <div class="page-head"><h1>Reportes</h1><div class="actions">${[7, 30, 90, 365].map(d => `<a class="chip ${d === dias ? 'active' : ''}" href="#/reportes?dias=${d}">${d === 365 ? 'Último año' : `Últimos ${d} días`}</a>`).join('')}</div></div>
   <div class="grid grid-4" style="margin-bottom:1rem">
     <div class="card kpi"><div class="label">Ventas</div><div class="value">${money(total)}</div><div class="sub">${vs.length} ventas · ticket promedio ${money(vs.length ? total / vs.length : 0)}</div></div>
-    <div class="card kpi"><div class="label">Ganancia bruta estimada</div><div class="value">${money(total - recargos - costo)}</div><div class="sub">venta − costo de lo vendido${recargos ? ` · sin ${money(recargos)} de recargos` : ''}</div></div>
+    <div class="card kpi"><div class="label">Ganancia bruta estimada</div><div class="value">${money(total - recargos - costo + gananciaService)}</div><div class="sub">ventas ${money(total - recargos - costo)} + service ${money(gananciaService)}${recargos ? ` · sin ${money(recargos)} de recargos` : ''}</div></div>
     <div class="card kpi"><div class="label" title="Plata que entró en el período por service (sin recargos): lo que se pagó al retirar el equipo, los anticipos y los cobros de cuenta corriente aplicados a un service. No incluye lo que quedó a cuenta corriente sin cobrar.">Service cobrado</div><div class="value">${money(factService)}</div><div class="sub">${entregadas.length} entregadas por ${money(entregado)} · ${ingresadas.length} ingresadas${cobroIncompleto ? ' · sin los cobros de cuenta corriente (no se pudieron consultar)' : ''}</div></div>
     <div class="card kpi"><div class="label">Demora promedio</div><div class="value">${demora.toFixed(1)} d</div><div class="sub">del ingreso a la entrega</div></div>
   </div>
+  <div class="card card-pad" style="margin-bottom:1rem"><h2>Service: productos y mano de obra</h2>
+    ${serviceSinDetalle ? '<p class="small muted">No se pudo consultar el detalle de las órdenes.</p>' : `<table class="tbl"><thead><tr><th></th><th class="num">Entregado</th><th class="num">Costo</th><th class="num">Ganancia</th><th class="num">Cobrado</th></tr></thead><tbody>
+      ${[['Repuestos y productos (reparaciones)', sv.rep, true], ['Equipos nuevos: componentes', sv.nuevo, true], ['Mano de obra y otros', sv.mano, false]].map(([n, f, conCosto]) => `<tr><td>${n}</td><td class="num">${money(f.ent)}</td>
+        <td class="num">${conCosto ? money(f.costo) : '—'}</td><td class="num">${money(f.ent - f.costo)}${conCosto && f.costo > 0 ? `<div class="small muted">margen ${Math.round((f.ent / f.costo - 1) * 100)}%</div>` : ''}</td><td class="num">${money(f.cob)}</td></tr>`).join('')}
+      <tr><td><b>Total</b></td><td class="num"><b>${money(entregado)}</b></td><td class="num"><b>${money(sv.rep.costo + sv.nuevo.costo)}</b></td><td class="num"><b>${money(gananciaService)}</b></td><td class="num"><b>${money(factService)}</b></td></tr></tbody></table>
+    <p class="small muted" style="margin-top:.6rem"><b>Entregado</b>: equipos entregados en el período, sin recargos. Los productos son los ítems de la orden que salen del inventario; el costo es el costo actual de cada producto. <b>Cobrado</b>: la plata que entró en el período, repartida según lo que tiene cada orden. La ganancia de service ya está sumada en "Ganancia bruta estimada".</p>`}</div>
   <div class="grid grid-2">
-    <div class="card card-pad"><h2>Productos más vendidos</h2><table class="tbl"><thead><tr><th>Producto</th><th class="num">Cant.</th><th class="num">Total</th></tr></thead><tbody>
+    <div class="card card-pad"><h2>Productos más vendidos</h2><div class="small muted" style="margin:-.4rem 0 .6rem">incluye lo usado en service</div><table class="tbl"><thead><tr><th>Producto</th><th class="num">Cant.</th><th class="num">Total</th></tr></thead><tbody>
       ${top.map(t => `<tr><td>${esc(t.nombre)}</td><td class="num">${t.cant}</td><td class="num">${money(t.total)}</td></tr>`).join('') || '<tr><td colspan="3" class="empty">Sin ventas en el período.</td></tr>'}</tbody></table></div>
     <div class="card card-pad"><h2>Ventas por forma de pago</h2>
       ${porPago.map(([f, v]) => `<div style="margin-bottom:.7rem"><div class="row small"><span>${f}</span><span class="right">${money(v)}</span></div>
