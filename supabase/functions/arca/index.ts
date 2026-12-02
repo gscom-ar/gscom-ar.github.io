@@ -383,7 +383,10 @@ export async function emitirFactura(admin: any, emisor: any, cred: any, cuerpo: 
   const nombre = String(r.nombre || '').trim().slice(0, 100) || (docTipo === 99 ? 'Consumidor Final' : '');
   const domicilio = String(r.domicilio || '').trim().slice(0, 200);
   const condVenta = CONDICIONES_VENTA.includes(String(cuerpo.condicion_venta)) ? String(cuerpo.condicion_venta) : 'Contado';
-  const concepto = items.some(i => i.origen === 'service') ? 3 : 1;
+  // Concepto de la factura (1 Productos, 2 Servicios, 3 Productos y Servicios): el que se eligió en la pantalla; si no llega, se deduce
+  // (con algún service entregado, "Productos y Servicios")
+  const conceptoElegido = Number(cuerpo.concepto);
+  const concepto = [1, 2, 3].includes(conceptoElegido) ? conceptoElegido : items.some(i => i.origen === 'service') ? 3 : 1;
   const fecha = hoyArg();
 
   // 5) Número: el siguiente al último autorizado en ARCA

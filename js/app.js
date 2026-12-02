@@ -2670,6 +2670,7 @@ const COND_RECEPTOR = [[5, 'Consumidor final'], [1, 'IVA Responsable Inscripto']
 const COND_APP_A_ARCA = { 'Consumidor Final': 5, 'Responsable Inscripto': 1, 'Monotributo': 6, 'Exento': 4, 'No Responsable': 15 };
 const TIPOS_DOC_ARCA = { 80: 'CUIT', 96: 'DNI', 99: 'Consumidor Final' };
 const emisorTexto = e => `${e.nombre} · CUIT ${cuitFmt(e.cuit)} · PV ${String(e.pto_venta).padStart(4, '0')}${e.entorno === 'produccion' ? '' : ' · PRUEBAS'}`;
+const CONCEPTOS_ARCA = { 1: 'Productos', 2: 'Servicios', 3: 'Productos y Servicios' };
 const etiquetaComp = x => x.origen === 'cobro' ? 'Recargo de cobro' : x.origen === 'venta' ? 'Venta' : 'Service';
 // Condición de venta de la factura (las mismas opciones que ARCA). Se propone según cómo se pagó (el medio con más importe).
 const CONDICIONES_VENTA = ['Contado', 'Cuenta Corriente', 'Tarjeta de Débito', 'Tarjeta de Crédito', 'Transferencia Bancaria', 'Otros medios de pago electrónico', 'Cheque', 'Otra'];
@@ -2704,6 +2705,8 @@ function emitirArcaModal(items, clientes, emisores, emisoresTodos, onDone) {
       <div class="field"><label>Condición frente al IVA</label><select class="input" id="ae-cond">${COND_RECEPTOR.map(([k, l]) => `<option value="${k}" ${k === (doc0 === 99 ? 5 : COND_APP_A_ARCA[c?.condicion_iva] || 5) ? 'selected' : ''}>${l}</option>`).join('')}</select></div></div>
     <div class="row"><div class="field"><label>Domicilio</label><input class="input" id="ae-dom" value="${esc(c?.direccion || '')}"></div>
       <div class="field"><label>Condición de venta</label><select class="input" id="ae-cv">${CONDICIONES_VENTA.map(cv => `<option ${cv === condVentaDe(items[0]) ? 'selected' : ''}>${cv}</option>`).join('')}</select></div></div>
+    <div class="row"><div class="field"><label>Conceptos a incluir</label><select class="input" id="ae-concepto">${Object.entries(CONCEPTOS_ARCA).map(([k, l]) => `<option value="${k}">${l}</option>`).join('')}</select>
+      <div class="small muted" id="ae-concepto-nota" style="margin-top:.2rem"></div></div></div>
     <p class="small muted">Una vez emitida no se puede borrar: si hay un error se anula con una nota de crédito.</p>`,
     `<button class="btn" data-close>Cancelar</button><button class="btn primary" id="ok">Emitir factura</button>`);
   const elegidos = () => items.filter(x => $(`[data-sel="${x.clave}"]`, m.el).checked);
@@ -2771,7 +2774,12 @@ function emitirArcaModal(items, clientes, emisores, emisoresTodos, onDone) {
   };
   const detalleDe = x => lineasDe[x.clave]?.map(l => ({ desc: String(l.desc).trim(), cant: +l.cant, precio: r2(+l.precio), sub: subDe(l) }));
   const totalFactura = () => r2(elegidos().reduce((s, x) => s + totalDe(x), 0));
+  // Concepto: arranca con el que corresponde (con algún service, "Productos y Servicios") y acompaña lo que se tilda mientras no se lo cambie a mano
+  let conceptoManual = false;
+  const conceptoAuto = () => elegidos().some(x => x.origen === 'service') ? 3 : 1;
   const repintar = () => {
+    if (!conceptoManual) $('#ae-concepto', m.el).value = String(conceptoAuto());
+    $('#ae-concepto-nota', m.el).textContent = +$('#ae-concepto', m.el).value === conceptoAuto() ? (conceptoManual ? '' : 'Elegido según lo que se factura; se puede cambiar.') : `GScom sugería: ${CONCEPTOS_ARCA[conceptoAuto()]}.`;
     const tot = totalFactura(), cobrado = r2(elegidos().reduce((s, x) => s + x.monto, 0));
     if (document.activeElement !== $('#ae-total-in', m.el)) $('#ae-total-in', m.el).value = tot.toFixed(2).replace('.', ',');
     // aviso (no impide emitir) si se factura distinto de lo cobrado
@@ -2819,6 +2827,7 @@ function emitirArcaModal(items, clientes, emisores, emisoresTodos, onDone) {
   };
   $$('[data-sel]', m.el).forEach(x => x.onchange = repintar);
   $('#ae-emisor', m.el).onchange = repintar; $('#ae-doc', m.el).onchange = () => { repintar(); buscarPadron(); };
+  $('#ae-concepto', m.el).onchange = () => { conceptoManual = true; repintar(); };
   $('#ae-buscar', m.el).onclick = () => buscarPadron(true);
   $('#ae-nro', m.el).onchange = () => buscarPadron();
   $('#ae-total-in', m.el).onchange = ajustarTotal;
@@ -2843,7 +2852,7 @@ function emitirArcaModal(items, clientes, emisores, emisoresTodos, onDone) {
       + (Math.abs(difCobro) > 0.009 ? `\n\nOjo: es ${money(Math.abs(difCobro))} ${difCobro > 0 ? 'más' : 'menos'} que lo cobrado.` : '') + '\n\n¿Confirmás?')) return;
     const datos = { emisor_id: e.id, items: sel.map(x => ({ origen: x.origen, id: x.id, ...(x.origen === 'cobro' ? { monto: x.monto } : {}), ...(detalleDe(x) ? { detalle: detalleDe(x) } : {}) })),
       receptor: { doc_tipo: docTipo, doc_nro: nro, nombre: $('#ae-nombre', m.el).value.trim(), cond_iva: +$('#ae-cond', m.el).value, domicilio: $('#ae-dom', m.el).value.trim() },
-      condicion_venta: $('#ae-cv', m.el).value };
+      condicion_venta: $('#ae-cv', m.el).value, concepto: +$('#ae-concepto', m.el).value };
     const comp = await store.emitirArca({ ...datos, clave: claveReintento(estadoClave, datos) });
     try { localStorage.setItem('gscom_arca_emisor', String(e.id)); } catch {}
     m.close(); onDone(comp);
