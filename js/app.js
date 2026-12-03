@@ -1265,6 +1265,9 @@ async function productoModal(id, opts = {}) {
     <div class="row">${id || opts.sinStock ? '' : `<div class="field"><label>Stock inicial</label><input class="input" name="stock" type="number" step="any" value="${v.stock}"></div>`}
       <div class="field"><label>Stock mínimo (alerta)</label><input class="input" name="stock_minimo" type="number" step="any" min="0" value="${v.stock_minimo}"></div></div>
     <label class="small" style="display:flex;gap:.4rem;align-items:center;margin-bottom:.8rem"><input type="checkbox" name="es_servicio" ${v.es_servicio ? 'checked' : ''}> Es un servicio / mano de obra (no maneja stock)</label>
+    ${neg.iva_discriminado ? `<div class="row"><div class="field"><label>IVA</label><select class="input" name="iva_condicion">${[['gravado', 'Gravado'], ['exento', 'Exento'], ['no_gravado', 'No gravado']].map(([k, l]) => `<option value="${k}" ${(v.iva_condicion || 'gravado') === k ? 'selected' : ''}>${l}</option>`).join('')}</select></div>
+      <div class="field" id="iva-alic-box"><label>Alícuota</label><select class="input" name="iva_alicuota">${[21, 10.5, 27, 5, 2.5, 0].map(a => `<option value="${a}" ${+(v.iva_alicuota ?? 21) === a ? 'selected' : ''}>${String(a).replace('.', ',')} %</option>`).join('')}</select></div></div>
+      <p class="small muted" style="margin:-.4rem 0 .9rem">El precio de venta ya incluye el IVA: al facturar, GScom calcula el neto y el IVA desde ahí.</p>` : ''}
     <div class="card card-pad" style="background:#fafbfc;margin-bottom:.8rem"><h2 style="margin-bottom:.4rem">Tienda online</h2>
       <div style="display:flex;gap:1.2rem;flex-wrap:wrap"><label class="small" style="display:flex;gap:.4rem;align-items:center"><input type="checkbox" name="publicado" ${v.publicado !== false ? 'checked' : ''}> Mostrar en la tienda</label>
         <label class="small" style="display:flex;gap:.4rem;align-items:center"><input type="checkbox" name="destacado" ${v.destacado ? 'checked' : ''}> ★ Destacado (aparece primero)</label></div>
@@ -1301,6 +1304,8 @@ async function productoModal(id, opts = {}) {
   [inCosto, inVenta, inMargen].forEach(i => i.oninput = pintarPrecio);
   chkMargen.onchange = () => { pintarPrecio(); if (chkMargen.checked) inMargen.select(); };
   pintarPrecio();
+  const selIva = $('[name=iva_condicion]', m.el);   // solo existe si el negocio es Responsable Inscripto
+  if (selIva) { const caja = $('#iva-alic-box', m.el), ver = () => { caja.hidden = selIva.value !== 'gravado'; }; selIva.onchange = ver; ver(); }
   $('[name=categoria_id]', m.el).onchange = async e => {
     if (e.target.value !== '__nueva') return;
     const nombre = prompt('Nombre de la nueva categoría'); if (!nombre) { e.target.value = ''; return; }
@@ -1314,6 +1319,7 @@ async function productoModal(id, opts = {}) {
     const data = { ...(id ? { id } : {}), publicado: f.publicado, destacado: f.destacado, descripcion_web: f.descripcion_web, etiqueta_web: f.etiqueta_web, nombre: f.nombre, marca: f.marca, descripcion: f.descripcion, proveedor_id: f.proveedor_id ? +f.proveedor_id : null, categoria_id: f.categoria_id && f.categoria_id !== '__nueva' ? +f.categoria_id : null,
       precio_costo: +f.precio_costo || 0, precio_venta: +f.precio_venta || 0, margen: f.por_margen ? +f.margen : null, stock_minimo: +f.stock_minimo || 0, es_servicio: f.es_servicio };
     data.codigo_barras = f.codigo_barras;
+    if (neg.iva_discriminado) { data.iva_condicion = f.iva_condicion; data.iva_alicuota = f.iva_condicion === 'gravado' ? +f.iva_alicuota : 0; }
     if (v.elit_id) data.elit_sigue_costo = !!f.elit_sigue_costo;
     if (!id) data.stock = +f.stock || 0;
     const r = await store.guardarProducto(data);
@@ -5945,10 +5951,17 @@ ROUTES.ajustes = async () => {
     <div id="planes" class="small muted">Cargando…</div></div>`}
   ${store.modo !== 'demo' ? `  <div class="card card-pad" style="margin-top:1rem"><h2>Facturación electrónica (ARCA)</h2>
     <p class="small muted" style="margin-bottom:.8rem">Para emitir facturas con CAE sin salir de GScom. Cargá a cada persona o negocio que factura (cada CUIT, con su certificado y su punto de venta): al emitir, elegís quién factura. Primero se prueba en el entorno de pruebas de ARCA (no tiene validez fiscal) y recién después se pasa al real.</p>
+    <label class="small" style="display:flex;gap:.5rem;align-items:flex-start;margin-bottom:1rem"><input type="checkbox" id="neg-ri" ${n.iva_discriminado ? 'checked' : ''} style="margin-top:.2rem">
+      <span><b>Este negocio es Responsable Inscripto</b> <span class="muted">— activa el IVA en cada producto y calcula los reportes sin IVA. Si facturás como Monotributo, dejalo sin tildar: no cambia nada.</span></span></label>
     <div id="arca" class="small muted">Cargando…</div></div>` : ''}
   </div>`;
   if ($('#usuarios')) pintarUsuarios();
   if ($('#arca')) pintarArca();
+  if ($('#neg-ri')) $('#neg-ri').onchange = e => run(async () => {
+    try { await store.guardarNegocio({ iva_discriminado: e.target.checked }); }
+    catch (err) { e.target.checked = !e.target.checked; throw new Error('No se pudo guardar: falta correr el SQL 71 en Supabase.'); }
+    toast(e.target.checked ? 'Negocio Responsable Inscripto: ahora cada producto tiene su IVA' : 'Negocio Monotributo: el IVA por producto se oculta');
+  });
   pintarPlanes();
   if ($('#uso-ia')) store.usoIA().then(l => {
     const mes = new Date().toISOString().slice(0, 7), delMes = l.filter(u => String(u.fecha).slice(0, 7) === mes);
@@ -6025,7 +6038,8 @@ async function pintarEmisorArca(emisores, sel) {
     <div class="field"><label>Ingresos Brutos <span class="muted">(N° de inscripción)</span></label><input class="input" id="arca-iibb" value="${esc(e?.ingresos_brutos || '')}"></div></div>
   <div class="row">
     <div class="field"><label>Punto de venta</label><input class="input" id="arca-pv" type="number" min="1" max="99999" step="1" value="${e?.pto_venta ?? ''}" placeholder="se completa al probar la conexión"></div></div>
-    <div class="field"><label>Condición frente al IVA</label><input class="input" value="Monotributo (Factura C)" disabled></div></div>
+    <div class="field"><label>Condición frente al IVA</label><select class="input" id="arca-cond"><option value="Monotributo" ${(e?.condicion || 'Monotributo') === 'Monotributo' ? 'selected' : ''}>Monotributo (Factura C)</option><option value="Responsable Inscripto" ${e?.condicion === 'Responsable Inscripto' ? 'selected' : ''}>Responsable Inscripto (Factura A y B)</option></select>
+      <div class="small muted" id="arca-cond-nota" style="margin-top:.2rem"></div></div></div>
   <div class="row">
     <div class="field"><label>Entorno</label><select class="input" id="arca-ent"><option value="homologacion" ${real ? '' : 'selected'}>Pruebas de ARCA (no vale como factura)</option><option value="produccion" ${real ? 'selected' : ''}>Real (facturas con validez fiscal)</option></select></div></div>
   <div style="display:flex;gap:.5rem;flex-wrap:wrap"><button class="btn primary" id="arca-guardar">${e ? 'Guardar datos' : 'Crear emisor'}</button>
@@ -6044,11 +6058,13 @@ async function pintarEmisorArca(emisores, sel) {
     if (!cuitOk(cuit)) { toast('El CUIT no es válido (revisá los 11 números)', true); return null; }
     if (emisores.some(x => x.cuit === cuit && x.id !== e?.id)) { toast('Ese CUIT ya está cargado como otro emisor', true); return null; }
     return { nombre, cuit, razon_social: $('#arca-rs').value.trim(), domicilio: $('#arca-dom').value.trim(), inicio_actividades: $('#arca-ini').value || null,
-      pto_venta: $('#arca-pv').value === '' ? null : +$('#arca-pv').value, entorno: $('#arca-ent').value, condicion: 'Monotributo',
+      pto_venta: $('#arca-pv').value === '' ? null : +$('#arca-pv').value, entorno: $('#arca-ent').value, condicion: $('#arca-cond').value,
       // (si todavía no se corrió el SQL 68, la columna no existe: se manda solo si se completó)
       ...(e && 'ingresos_brutos' in e || $('#arca-iibb').value.trim() ? { ingresos_brutos: $('#arca-iibb').value.trim() } : {}), ...extra };
   };
   const guardar = async datos => { const r = await store.guardarArcaEmisor({ id: e?.id, ...datos }); arcaSel = r.id; return r; };
+  const notaCond = () => { $('#arca-cond-nota').textContent = $('#arca-cond').value === 'Responsable Inscripto' ? 'Factura A y B con IVA discriminado: todavía en desarrollo; por ahora este emisor no puede emitir.' : ''; };
+  $('#arca-cond').onchange = notaCond; notaCond();
   $('#arca-guardar').onclick = () => run(async () => { const d = leer(); if (!d) return; await guardar(d); toast(e ? 'Datos guardados' : 'Emisor creado'); pintarArca(); });
   if (!e) return;
   $('#arca-baja').onclick = () => run(async () => {
