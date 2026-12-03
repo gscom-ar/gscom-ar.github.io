@@ -6,7 +6,7 @@
 // la pena avisarlo, una línea en "Novedades" (arriba de todo, la más nueva primero).
 // =====================================================================
 
-export const AYUDA_ACTUALIZADA = '2026-11-30';
+export const AYUDA_ACTUALIZADA = '2026-12-03';
 
 export const AYUDA = [
   // ------------------------------------------------------------------ General
@@ -14,6 +14,10 @@ export const AYUDA = [
     id: 'novedades', titulo: 'Novedades', grupo: 'General', pantalla: null,
     html: `
 <p>Lo último que se agregó o cambió en GScom, de lo más nuevo a lo más viejo.</p>
+<h3>Diciembre 2026</h3>
+<ul>
+  <li><b>Facturas A y B (Responsable Inscripto):</b> si el emisor es Responsable Inscripto (Ajustes → Facturación electrónica), al emitir cada línea lleva su IVA (21 %, 10,5 %, 27 %, 5 %, 2,5 %, 0 %, exento o no gravado; sale del producto, si el negocio es Responsable Inscripto). GScom emite Factura A a clientes Responsables Inscriptos o Monotributistas (con su CUIT) y Factura B al resto, con el IVA discriminado como pide ARCA. Los precios siguen siendo finales, con IVA incluido. Para un negocio Monotributo no cambia nada.</li>
+</ul>
 <h3>Noviembre 2026</h3>
 <ul>
   <li><b>Gráficos:</b> pantalla nueva, al lado de Reportes, con la evolución del negocio por período (diario, semanal, mensual, trimestral o anual): lo facturado, lo cobrado, la ganancia y la deuda de los clientes. También se puede ver como tabla. Ver <a href="#/ayuda/graficos">Gráficos</a>.</li>

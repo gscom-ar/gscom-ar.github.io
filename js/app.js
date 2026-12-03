@@ -5,6 +5,7 @@ const modulo = f => import(VERSION ? `${f}?v=${VERSION}` : f);
 const { store, ESTADOS, estadoInfo, tipoOrden, FORMAS_PAGO, FORMAS_COBRO, CUENTA_CORRIENTE, TIPOS_EQUIPO, CONDICIONES_IVA, resetDemo } = await modulo('./store.js');
 const { AYUDA, AYUDA_ACTUALIZADA, temaDePantalla } = await modulo('./ayuda.js');
 const { GRANULARIDADES, generarPeriodos, granularidadLegible, indiceDe, dibujarColumnas, dibujarLinea, pesos } = await modulo('./graficos.js');
+const { calcularIva, separarDescuentos, desglosarLineas, tipoComprobante, LETRA, CODIGO_FORMULARIO, NOMBRE_TIPO } = await modulo('./iva.js');
 
 // =====================================================================
 // Utilidades
@@ -518,7 +519,7 @@ function controlFactura(el, { estado = 'no', nro = '' } = {}, alCambiar = () => 
   const pintar = () => {
     el.innerHTML = `<div class="pay-opts">${opciones.map(([k, t]) => `<button type="button" class="chip ${k === est ? 'active' : ''}" data-fe="${k}">${t}</button>`).join('')}</div>
       <input class="input" data-fnro placeholder="N° de factura (opcional)" value="${esc(num)}" style="margin-top:.5rem" ${est === 'emitida' ? '' : 'hidden'}>
-      ${est === 'arca' ? '<p class="small muted" style="margin-top:.4rem">Al cobrar se abre la Factura C de ARCA con el detalle de la venta, para revisarla y emitirla. Si no la emitís en ese momento, queda pendiente en Facturas.</p>' : ''}`;
+      ${est === 'arca' ? '<p class="small muted" style="margin-top:.4rem">Al cobrar se abre la factura de ARCA con el detalle de la venta, para revisarla y emitirla. Si no la emitís en ese momento, queda pendiente en Facturas.</p>' : ''}`;
     $$('[data-fe]', el).forEach(b => b.onclick = () => { est = b.dataset.fe; alCambiar({ estado: est, nro: num }); pintar(); });
     $('[data-fnro]', el).oninput = e => { num = e.target.value; alCambiar({ estado: est, nro: num }); };
   };
@@ -867,7 +868,7 @@ ROUTES.vender = async ({ q }) => {
       const item = { ...v, origen: 'venta', clave: `v${v.id}`, fechaRef: v.fecha, monto: +v.total, facturacion: 'pendiente' };
       const emitir = () => emitirArcaModal([item], clientes, emisoresArca, emisores, comp => {
         const real = comp?.entorno === 'produccion';
-        $('#vr-factura', m.el).innerHTML = `<div class="small" style="margin-top:.6rem">${real ? `<span class="pill green">Factura C ${esc(comp.numero_completo)} emitida</span>`
+        $('#vr-factura', m.el).innerHTML = `<div class="small" style="margin-top:.6rem">${real ? `<span class="pill green">Factura ${LETRA[comp.tipo_cbte] || 'C'} ${esc(comp.numero_completo)} emitida</span>`
           : '<span class="pill amber">Se emitió una factura de prueba</span> · la venta sigue pendiente de facturar'}</div>`;
         if (real) $('#vr-arca', m.el)?.remove();
       });
@@ -2677,6 +2678,16 @@ const COND_APP_A_ARCA = { 'Consumidor Final': 5, 'Responsable Inscripto': 1, 'Mo
 const TIPOS_DOC_ARCA = { 80: 'CUIT', 96: 'DNI', 99: 'Consumidor Final' };
 const emisorTexto = e => `${e.nombre} · CUIT ${cuitFmt(e.cuit)} · PV ${String(e.pto_venta).padStart(4, '0')}${e.entorno === 'produccion' ? '' : ' · PRUEBAS'}`;
 const CONCEPTOS_ARCA = { 1: 'Productos', 2: 'Servicios', 3: 'Productos y Servicios' };
+// Responsable Inscripto (Factura A y B): IVA de cada línea. IVA_TOTAL_FIJO decide cómo se redondea (ver js/iva.js): false = el IVA es siempre
+// neto × alícuota y el total puede moverse 1 centavo; true = el total no se mueve y el IVA puede diferir 1 centavo. Se define con la primera prueba contra ARCA.
+const IVA_TOTAL_FIJO = false;
+const IVA_DEFECTO = { tipo: 'gravado', alicuota: 21 };
+const OPC_IVA = [['g21', '21 %'], ['g10.5', '10,5 %'], ['g27', '27 %'], ['g5', '5 %'], ['g2.5', '2,5 %'], ['g0', '0 %'], ['exento', 'Exento'], ['no_gravado', 'No gravado']];
+const valorIva = i => i?.tipo === 'gravado' ? `g${i.alicuota}` : (i?.tipo || 'g21');
+const parseIva = v => v.startsWith('g') ? { tipo: 'gravado', alicuota: +v.slice(1) } : { tipo: v, alicuota: 0 };
+// "Neto gravado $X · IVA 21 % $Y · Exento $Z · Total $T"
+const desgloseIva = c => [`Neto gravado ${money(c.neto)}`, ...c.porAlicuota.filter(a => a.pct > 0).map(a => `IVA ${String(a.pct).replace('.', ',')} % ${money(a.iva)}`),
+  c.exento ? `Exento ${money(c.exento)}` : '', c.noGravado ? `No gravado ${money(c.noGravado)}` : '', c.redondeo ? `redondeo ${money(c.redondeo)}` : ''].filter(Boolean).join(' · ') + ` · <b>Total ${money(c.total)}</b>`;
 const etiquetaComp = x => x.origen === 'cobro' ? 'Recargo de cobro' : x.origen === 'venta' ? 'Venta' : 'Service';
 // Condición de venta de la factura (las mismas opciones que ARCA). Se propone según cómo se pagó (el medio con más importe).
 const CONDICIONES_VENTA = ['Contado', 'Cuenta Corriente', 'Tarjeta de Débito', 'Tarjeta de Crédito', 'Transferencia Bancaria', 'Otros medios de pago electrónico', 'Cheque', 'Otra'];
@@ -2701,8 +2712,9 @@ function emitirArcaModal(items, clientes, emisores, emisoresTodos, onDone) {
     <div class="small muted" style="margin-bottom:.3rem">Detalle de la factura: podés cambiar la descripción, la cantidad y el precio de cada línea, quitar o agregar líneas, y cambiar el total. Se factura lo que quede acá, aunque no coincida con lo cobrado.</div>
     <table class="tbl small" style="margin-bottom:.8rem"><tbody>${items.map(x => `<tr><td style="border-bottom:0;padding-bottom:.1rem"><label style="display:flex;gap:.4rem;align-items:center"><input type="checkbox" data-sel="${x.clave}" checked> <span class="muted">${etiquetaComp(x)} #${x.numero} · ${fdate(x.fechaRef)}</span></label></td><td class="num" style="border-bottom:0;padding-bottom:.1rem" data-monto="${x.clave}">${money(x.monto)}</td></tr>
       <tr><td colspan="2" id="ae-det-${x.clave}" style="padding-top:.1rem"><span class="muted">Cargando el detalle…</span></td></tr>`).join('')}
-      <tr><td><b>Total (Factura C)</b></td><td class="num"><input class="input" id="ae-total-in" inputmode="decimal" title="Podés cambiar el total: la diferencia se agrega como una línea de ajuste" style="width:8.5rem;text-align:right;font-weight:700;padding:.3rem .5rem"></td></tr></tbody></table>
+      <tr><td><b id="ae-total-label">Total (Factura C)</b></td><td class="num"><input class="input" id="ae-total-in" inputmode="decimal" title="Podés cambiar el total: la diferencia se agrega como una línea de ajuste" style="width:8.5rem;text-align:right;font-weight:700;padding:.3rem .5rem"></td></tr></tbody></table>
     <div id="ae-total-cobrado" class="small" style="margin:-.5rem 0 .8rem"></div>
+    <div id="ae-desglose" class="small" style="margin:-.3rem 0 .8rem"></div>
     <div class="row"><div class="field"><label>Cliente</label><select class="input" id="ae-doc"><option value="99" ${doc0 === 99 ? 'selected' : ''}>Consumidor final (sin identificar)</option><option value="96" ${doc0 === 96 ? 'selected' : ''}>DNI</option><option value="80" ${doc0 === 80 ? 'selected' : ''}>CUIT</option></select></div>
       <div class="field"><label>N° de documento</label><div style="display:flex;gap:.4rem"><input class="input" id="ae-nro" inputmode="numeric" value="${doc0 === 99 ? '' : esc(dig)}" style="flex:1">
         <button class="btn" id="ae-buscar" type="button" title="Trae del padrón de ARCA la razón social, la condición frente al IVA y el domicilio de ese CUIT">Buscar en ARCA</button></div></div></div>
@@ -2717,6 +2729,7 @@ function emitirArcaModal(items, clientes, emisores, emisoresTodos, onDone) {
     `<button class="btn" data-close>Cancelar</button><button class="btn primary" id="ok">Emitir factura</button>`);
   const elegidos = () => items.filter(x => $(`[data-sel="${x.clave}"]`, m.el).checked);
   const emisorElegido = () => emisores.find(e => e.id === +$('#ae-emisor', m.el).value);
+  const esRI = () => emisorElegido().condicion === 'Responsable Inscripto';   // emisor Responsable Inscripto: Factura A o B, con el IVA de cada línea
   // Detalle de cada comprobante (sus productos / trabajos): es lo que se factura e imprime. Se puede cambiar el texto,
   // la cantidad y el precio de cada línea, quitar o agregar líneas y cambiar el total (se agrega una línea de ajuste).
   // El total de la factura es la suma de las líneas, aunque no coincida con el de la venta o el service.
@@ -2732,18 +2745,24 @@ function emitirArcaModal(items, clientes, emisores, emisoresTodos, onDone) {
         <input class="input" data-det="${x.clave}" data-i="${i}" data-campo="cant" value="${+l.cant}" inputmode="decimal" title="Cantidad" style="width:3.6rem;padding:.3rem .4rem;font-size:.85rem;text-align:right">
         <span class="muted">×</span>
         <input class="input ae-precio" data-det="${x.clave}" data-i="${i}" data-campo="precio" value="${r2(+l.precio)}" inputmode="decimal" title="Precio unitario" style="width:6.5rem;padding:.3rem .4rem;font-size:.85rem;text-align:right">
+        ${esRI() ? `<select class="input ae-ivasel" data-det="${x.clave}" data-i="${i}" data-campo="iva" title="IVA de esta línea" style="width:6.2rem;padding:.3rem .3rem;font-size:.82rem">${OPC_IVA.map(([v, t]) => `<option value="${v}" ${valorIva(l.iva) === v ? 'selected' : ''}>${t}</option>`).join('')}</select>` : ''}
         <span class="num nowrap ae-sub" data-sub="${x.clave}-${i}" style="min-width:5.8rem">${money(subDe(l))}</span>
         <button class="btn sm" type="button" data-quitar="${x.clave}" data-i="${i}" title="Quitar esta línea" style="padding:.2rem .45rem">✕</button></div>`).join('')
       + `<button class="btn sm" type="button" data-agregar="${x.clave}" style="margin-top:.2rem">+ Línea</button>`;
     $(`[data-monto="${x.clave}"]`, m.el).textContent = money(totalDe(x));
   };
+  // IVA de cada producto (para los emisores Responsable Inscripto): lo que se cargó en la ficha del producto; sin producto, 21 %
+  const prodIva = new Map();
+  const cargaProd = emisores.some(e => e.condicion === 'Responsable Inscripto')
+    ? store.productos().then(ps => ps.forEach(p => prodIva.set(p.id, { tipo: p.iva_condicion || 'gravado', alicuota: +(p.iva_alicuota ?? 21) }))).catch(() => {}) : Promise.resolve();
   items.forEach(async x => {
     const celda = $(`#ae-det-${x.clave}`, m.el);
     try {
       const d = x.origen === 'venta' ? await store.venta(x.id) : x.origen === 'service' ? await store.orden(x.id) : null;
       const mv = x.origen === 'cobro' ? await store.ccMovimiento(x.id).catch(() => null) : null;
       const lineas = lineasFactura(x.origen === 'cobro' ? { origen: 'cobro', monto: x.monto, plan: mv?.plan } : x.origen === 'service' ? { origen: 'service', monto: x.monto, recargo_entrega: d?.recargo_entrega } : { origen: 'venta', monto: x.monto }, d);
-      lineasDe[x.clave] = lineas.map(l => ({ desc: l.desc, cant: +l.cant || 1, precio: +l.cant ? r2(l.sub / +l.cant) : l.sub }));
+      await cargaProd;
+      lineasDe[x.clave] = lineas.map(l => ({ desc: l.desc, cant: +l.cant || 1, precio: +l.cant ? r2(l.sub / +l.cant) : l.sub, iva: prodIva.get(l.pid) || IVA_DEFECTO }));
       pintarDet(x); repintar();
     } catch { celda.innerHTML = '<span class="muted">No se pudo cargar el detalle: se factura el importe de siempre, con el detalle de siempre.</span>'; }
   });
@@ -2752,6 +2771,7 @@ function emitirArcaModal(items, clientes, emisores, emisoresTodos, onDone) {
     const t = ev.target.closest('[data-det]'); if (!t) return;
     const x = items.find(y => y.clave === t.dataset.det), l = lineasDe[x.clave][+t.dataset.i];
     if (t.dataset.campo === 'desc') l.desc = t.value;
+    else if (t.dataset.campo === 'iva') l.iva = parseIva(t.value);
     else { const n = numero(t.value); l[t.dataset.campo] = Number.isFinite(n) ? n : 0; }
     $(`[data-sub="${x.clave}-${t.dataset.i}"]`, m.el).textContent = money(subDe(l));
     $(`[data-monto="${x.clave}"]`, m.el).textContent = money(totalDe(x));
@@ -2761,7 +2781,7 @@ function emitirArcaModal(items, clientes, emisores, emisoresTodos, onDone) {
     const q = ev.target.closest('[data-quitar]'), a = ev.target.closest('[data-agregar]');
     if (!q && !a) return;
     const x = items.find(y => y.clave === (q ? q.dataset.quitar : a.dataset.agregar));
-    if (q) lineasDe[x.clave].splice(+q.dataset.i, 1); else lineasDe[x.clave].push({ desc: '', cant: 1, precio: 0 });
+    if (q) lineasDe[x.clave].splice(+q.dataset.i, 1); else lineasDe[x.clave].push({ desc: '', cant: 1, precio: 0, iva: IVA_DEFECTO });
     pintarDet(x); repintar();
     if (a) $$(`[data-det="${x.clave}"][data-campo="desc"]`, m.el).pop()?.focus();
   });
@@ -2774,12 +2794,22 @@ function emitirArcaModal(items, clientes, emisores, emisoresTodos, onDone) {
     if (Math.abs(dif) < 0.01) return repintar();
     const ls = lineasDe[sel[0].clave];
     const aj = ls.find(l => l.ajuste);
-    if (aj) aj.precio = r2(aj.precio + dif); else ls.push({ desc: dif < 0 ? 'Bonificación' : 'Ajuste', cant: 1, precio: dif, ajuste: true });
+    if (aj) aj.precio = r2(aj.precio + dif); else ls.push({ desc: dif < 0 ? 'Bonificación' : 'Ajuste', cant: 1, precio: dif, ajuste: true, iva: IVA_DEFECTO });
     if (aj && Math.abs(aj.precio) < 0.01) ls.splice(ls.indexOf(aj), 1);
     pintarDet(sel[0]); repintar();
   };
-  const detalleDe = x => lineasDe[x.clave]?.map(l => ({ desc: String(l.desc).trim(), cant: +l.cant, precio: r2(+l.precio), sub: subDe(l) }));
-  const totalFactura = () => r2(elegidos().reduce((s, x) => s + totalDe(x), 0));
+  const detalleDe = x => lineasDe[x.clave]?.map(l => ({ desc: String(l.desc).trim(), cant: +l.cant, precio: r2(+l.precio), sub: subDe(l), ...(esRI() ? { iva: l.iva || IVA_DEFECTO } : {}) }));
+  // Responsable Inscripto: el total sale del cálculo de IVA sobre las líneas (precios finales, con IVA incluido); los importes negativos
+  // (descuentos, bonificaciones) bajan el total de todas las demás en proporción. Es el mismo cálculo que hace la función de ARCA.
+  const calcRI = () => {
+    try {
+      const ls = elegidos().flatMap(x => lineasDe[x.clave] || []).filter(l => +l.cant > 0 && Number.isFinite(+l.precio)).map(l => ({ cant: +l.cant, precio: +l.precio, iva: l.iva || IVA_DEFECTO }));
+      const sep = separarDescuentos(ls);
+      return { calc: calcularIva(sep.lineas, { descuento: sep.descuento, totalFijo: IVA_TOTAL_FIJO }) };
+    } catch (err) { return { error: err.message }; }
+  };
+  const tipoActual = () => tipoComprobante(emisorElegido().condicion, +$('#ae-cond', m.el).value);   // 11 = C, 1 = A, 6 = B
+  const totalFactura = () => esRI() ? (calcRI().calc?.total ?? 0) : r2(elegidos().reduce((s, x) => s + totalDe(x), 0));
   // Concepto: arranca con el que corresponde (con algún service, "Productos y Servicios") y acompaña lo que se tilda mientras no se lo cambie a mano
   let conceptoManual = false;
   const conceptoAuto = () => elegidos().some(x => x.origen === 'service') ? 3 : 1;
@@ -2792,7 +2822,16 @@ function emitirArcaModal(items, clientes, emisores, emisoresTodos, onDone) {
     const dif = r2(tot - cobrado);
     $('#ae-total-cobrado', m.el).innerHTML = Math.abs(dif) > 0.009
       ? `<div style="background:var(--warn-soft);padding:.45rem .7rem;border-radius:8px">⚠ Se factura <b>${money(Math.abs(dif))} ${dif > 0 ? 'de más' : 'de menos'}</b> que lo cobrado (${money(cobrado)}). Se puede emitir igual.</div>` : '';
-    $('#ok', m.el).textContent = `Emitir factura por ${money(tot)}`;
+    // Factura A / B / C según el emisor y el cliente; con el IVA discriminado si el emisor es Responsable Inscripto
+    const letra = LETRA[tipoActual()];
+    $('#ae-total-label', m.el).textContent = `Total (Factura ${letra})`;
+    $('#ok', m.el).textContent = `Emitir Factura ${letra} por ${money(tot)}`;
+    const des = $('#ae-desglose', m.el);
+    if (esRI()) {
+      const { calc, error } = calcRI();
+      const nota = tipoActual() === 1 ? 'Factura A: el cliente es Responsable Inscripto o Monotributista (hace falta su CUIT).' : 'Factura B: el cliente es consumidor final, exento o no categorizado.';
+      des.innerHTML = `<div style="background:var(--accent-soft);padding:.5rem .7rem;border-radius:8px"><b>${nota}</b><div class="muted" style="margin-top:.2rem">${error ? esc(error) : desgloseIva(calc)}</div></div>`;
+    } else des.innerHTML = '';
     const e = emisorElegido();
     $('#ae-aviso', m.el).innerHTML = e.entorno === 'produccion'
       ? '<div class="small" style="background:var(--accent-soft);padding:.5rem .7rem;border-radius:8px">Entorno <b>real</b>: la factura tiene validez fiscal.</div>'
@@ -2816,7 +2855,7 @@ function emitirArcaModal(items, clientes, emisores, emisoresTodos, onDone) {
       if (soloDigitos($('#ae-nro', m.el).value) !== cuit) return;   // cambiaron el CUIT mientras tanto
       const antes = $('#ae-nombre', m.el).value.trim();
       if (p.nombre) $('#ae-nombre', m.el).value = p.nombre;
-      if (p.cond_iva) $('#ae-cond', m.el).value = String(p.cond_iva);
+      if (p.cond_iva) { $('#ae-cond', m.el).value = String(p.cond_iva); repintar(); }
       if (p.domicilio && !$('#ae-dom', m.el).value.trim()) $('#ae-dom', m.el).value = p.domicilio;
       const cond = COND_RECEPTOR.find(([k]) => k === p.cond_iva)?.[1];
       nota.innerHTML = (p.nombre ? `<span style="color:var(--ok)">✓ Según ARCA:</span> <b>${esc(p.nombre)}</b>` : '<span style="color:var(--bad)">ARCA no devolvió el nombre de este CUIT</span>')
@@ -2832,7 +2871,9 @@ function emitirArcaModal(items, clientes, emisores, emisoresTodos, onDone) {
     }
   };
   $$('[data-sel]', m.el).forEach(x => x.onchange = repintar);
-  $('#ae-emisor', m.el).onchange = repintar; $('#ae-doc', m.el).onchange = () => { repintar(); buscarPadron(); };
+  $('#ae-emisor', m.el).onchange = () => { items.forEach(x => pintarDet(x)); repintar(); };   // cambia el tipo de factura: se muestran u ocultan los IVA de cada línea
+  $('#ae-doc', m.el).onchange = () => { repintar(); buscarPadron(); };
+  $('#ae-cond', m.el).onchange = repintar;
   $('#ae-concepto', m.el).onchange = () => { conceptoManual = true; repintar(); };
   $('#ae-buscar', m.el).onclick = () => buscarPadron(true);
   $('#ae-nro', m.el).onchange = () => buscarPadron();
@@ -2845,6 +2886,10 @@ function emitirArcaModal(items, clientes, emisores, emisoresTodos, onDone) {
     const e = emisorElegido(), docTipo = +$('#ae-doc', m.el).value, nro = soloDigitos($('#ae-nro', m.el).value);
     if (docTipo === 80 && !cuitOk(nro)) return toast('El CUIT del cliente no es válido', true);
     if (docTipo === 96 && !/^\d{6,9}$/.test(nro)) return toast('El DNI del cliente no es válido', true);
+    if (esRI()) {
+      if (tipoActual() === 1 && docTipo !== 80) return toast('La Factura A necesita el CUIT del cliente (es Responsable Inscripto o Monotributista)', true);
+      const { error } = calcRI(); if (error) return toast(error, true);
+    }
     for (const x of sel) {
       const ls = lineasDe[x.clave]; if (!ls) continue;
       if (!ls.length) return toast(`${etiquetaComp(x)} #${x.numero} no tiene ninguna línea: agregá una o destildalo`, true);
@@ -2854,16 +2899,16 @@ function emitirArcaModal(items, clientes, emisores, emisoresTodos, onDone) {
     }
     const tot = totalFactura();
     const difCobro = r2(tot - sel.reduce((s, x) => s + x.monto, 0));
-    if (!confirm(`Se va a emitir una Factura C por ${money(tot)} a nombre de ${e.nombre}${e.entorno === 'produccion' ? '' : ' (PRUEBAS: sin validez fiscal)'}.`
+    if (!confirm(`Se va a emitir una Factura ${LETRA[tipoActual()]} por ${money(tot)} a nombre de ${e.nombre}${e.entorno === 'produccion' ? '' : ' (PRUEBAS: sin validez fiscal)'}.`
       + (Math.abs(difCobro) > 0.009 ? `\n\nOjo: es ${money(Math.abs(difCobro))} ${difCobro > 0 ? 'más' : 'menos'} que lo cobrado.` : '') + '\n\n¿Confirmás?')) return;
     const datos = { emisor_id: e.id, items: sel.map(x => ({ origen: x.origen, id: x.id, ...(x.origen === 'cobro' ? { monto: x.monto } : {}), ...(detalleDe(x) ? { detalle: detalleDe(x) } : {}) })),
       receptor: { doc_tipo: docTipo, doc_nro: nro, nombre: $('#ae-nombre', m.el).value.trim(), cond_iva: +$('#ae-cond', m.el).value, domicilio: $('#ae-dom', m.el).value.trim() },
-      condicion_venta: $('#ae-cv', m.el).value, concepto: +$('#ae-concepto', m.el).value };
+      condicion_venta: $('#ae-cv', m.el).value, concepto: +$('#ae-concepto', m.el).value, ...(esRI() ? { total_fijo: IVA_TOTAL_FIJO } : {}) };
     const comp = await store.emitirArca({ ...datos, clave: claveReintento(estadoClave, datos) });
     try { localStorage.setItem('gscom_arca_emisor', String(e.id)); } catch {}
     m.close(); onDone(comp);
     const r = modal('Factura emitida', `<div class="pill green" style="margin-bottom:.7rem">Autorizada por ARCA</div>
-      <p style="font-size:1.15rem;margin-bottom:.4rem">Factura C <b class="mono">${esc(comp.numero_completo)}</b> · ${money(comp.imp_total)}</p>
+      <p style="font-size:1.15rem;margin-bottom:.4rem">Factura ${LETRA[comp.tipo_cbte] || 'C'} <b class="mono">${esc(comp.numero_completo)}</b> · ${money(comp.imp_total)}</p>
       <p class="small">CAE <span class="mono">${esc(comp.cae)}</span> · vence ${fdate(comp.cae_vto)}</p>
       ${comp.entorno === 'homologacion' ? '<p class="small" style="background:var(--warn-soft);padding:.5rem .7rem;border-radius:8px;margin-top:.6rem">Es una factura de <b>prueba</b>: no tiene validez fiscal.</p>' : ''}
       ${(comp.observaciones || []).length ? `<p class="small muted" style="margin-top:.6rem">Observaciones de ARCA: ${esc(comp.observaciones.join(' · '))}</p>` : ''}`,
@@ -2877,7 +2922,7 @@ function emitirArcaModal(items, clientes, emisores, emisoresTodos, onDone) {
 function lineasFactura(x, d) {
   if (x.origen === 'cobro') return [{ desc: `Recargo por financiación${x.plan ? ` (${x.plan})` : ''}`, cant: 1, precio: x.monto, sub: x.monto }];
   const its = d?.items || [];
-  const lineas = its.map(i => ({ desc: i.descripcion, cant: +i.cantidad, precio: +i.precio_unitario, sub: +i.cantidad * +i.precio_unitario }));
+  const lineas = its.map(i => ({ desc: i.descripcion, cant: +i.cantidad, precio: +i.precio_unitario, sub: +i.cantidad * +i.precio_unitario, pid: i.producto_id }));
   let suma = lineas.reduce((s, l) => s + l.sub, 0);
   const recargo = x.origen === 'venta' ? +d?.recargo || 0 : +x.recargo_entrega || 0;
   const linea = (desc, monto) => ({ desc, cant: 1, precio: monto, sub: monto });
@@ -2903,7 +2948,7 @@ async function verificarFacturaArca(comp) {
     if (a.resultado === 'R') dif.push('ARCA la figura como rechazada');
   }
   const fila = (k, v) => `<tr><td class="muted">${k}</td><td>${v}</td></tr>`;
-  modal(`Verificación en ARCA · Factura C ${esc(r.numero)}`, `
+  modal(`Verificación en ARCA · Factura ${LETRA[comp.tipo_cbte] || 'C'} ${esc(r.numero)}`, `
     ${r.entorno !== 'produccion' ? '<p class="small" style="background:var(--warn-soft);padding:.5rem .7rem;border-radius:8px;margin-bottom:.7rem">Consultada en el <b>entorno de pruebas</b> de ARCA (sin validez fiscal).</p>' : ''}
     ${!a.existe ? `<div class="pill red" style="margin-bottom:.6rem">ARCA no tiene registrado este comprobante</div>${a.errores?.length ? `<p class="small muted">ARCA respondió: ${esc(a.errores.join(' · '))}</p>` : ''}`
       : r.coincide ? '<div class="pill green" style="margin-bottom:.6rem">✓ ARCA la tiene autorizada y coincide con GScom</div>'
@@ -2935,8 +2980,43 @@ async function imprimirFacturaArca(compId, emisores) {
   const razon = e.razon_social || e.nombre;
   const docRec = c.receptor_doc_tipo === 99 ? '' : `<b>${TIPOS_DOC_ARCA[c.receptor_doc_tipo]}:</b> ${esc(c.receptor_doc_nro)}`;
   const domRec = c.receptor_domicilio || cli?.direccion || '';
-  const filas = partes.map(p => `${p.lineas.map(l => `<tr><td></td><td>${esc(l.desc)}</td>
+  const tipo = c.tipo_cbte, letra = LETRA[tipo] || 'C', cod = CODIGO_FORMULARIO[tipo] || '011', nombreDoc = NOMBRE_TIPO[tipo] || 'FACTURA';
+  const condEmisor = e.condicion === 'Responsable Inscripto' ? 'IVA Responsable Inscripto' : 'Responsable Monotributo';
+  const th = (t, w, num) => `<th${num ? ' class="num"' : ''}${w ? ` style="width:${w}%"` : ''}>${t}</th>`;
+  const thBase = th('Código', 7) + th('Producto / Servicio', letra === 'A' ? 25 : 31) + th('Cantidad', 8, 1) + th('U. Medida', 8) + th('Precio Unit.', 10, 1) + th('% Bonif', 6) + th('Imp. Bonif.', 9, 1);
+  let thead, filas, totales, transp = '';
+  if (letra === 'C') {
+    thead = `<thead><tr>${thBase}${th('Subtotal', null, 1)}</tr></thead>`;
+    filas = partes.map(p => `${p.lineas.map(l => `<tr><td></td><td>${esc(l.desc)}</td>
       <td class="num">${n2(l.cant)}</td><td style="padding-left:2mm;font-size:7.5pt">unidades</td><td class="num">${n2(l.precio)}</td><td>0,00</td><td class="num">0,00</td><td class="num">${n2(l.sub)}</td></tr>`).join('')}`).join('');
+    totales = `<tr><td class="num" style="padding:1mm 4mm"><b>Subtotal: $</b></td><td class="num" style="width:28mm"><b>${n2(c.imp_total)}</b></td></tr>
+      <tr><td class="num" style="padding:1mm 4mm"><b>Importe Otros Tributos: $</b></td><td class="num"><b>0,00</b></td></tr>
+      <tr><td class="num" style="padding:1mm 4mm;font-size:11pt"><b>Importe Total: $</b></td><td class="num" style="font-size:11pt"><b>${n2(c.imp_total)}</b></td></tr>`;
+  } else {
+    // Factura A y B: el IVA se recalcula con las mismas líneas y el mismo modo de redondeo con que se emitió, así coincide con lo que se mandó a ARCA
+    let calc, des;
+    try {
+      const sep = separarDescuentos(partes.flatMap(p => p.lineas.map(l => ({ desc: l.desc, cant: +l.cant, precio: +l.precio, iva: l.iva || IVA_DEFECTO }))));
+      calc = calcularIva(sep.lineas, { descuento: sep.descuento, totalFijo: c.iva?.modo === 'fijo' });
+      des = desglosarLineas(calc);
+    } catch (err) { return toast(`No se pudo armar el detalle de la factura: ${err.message}`, true); }
+    thead = letra === 'A' ? `<thead><tr>${thBase}${th('Subtotal', 8, 1)}${th('Alícuota IVA', 8, 1)}${th('Subtotal c/IVA', null, 1)}</tr></thead>` : `<thead><tr>${thBase}${th('Subtotal', null, 1)}</tr></thead>`;
+    filas = des.map(l => {
+      const k = 1 + (l.tipo === 'gravado' ? l.pct : 0) / 100, bonifPct = l.total > 0 ? l.descuento / l.total * 100 : 0;
+      const alic = l.tipo === 'gravado' ? `${String(l.pct).replace('.', ',')}%` : l.tipo === 'exento' ? 'Exento' : 'No gravado';
+      return `<tr><td></td><td>${esc(l.desc)}</td><td class="num">${n2(l.cant)}</td><td style="padding-left:2mm;font-size:7.5pt">unidades</td><td class="num">${n2(letra === 'A' ? l.precio / k : l.precio)}</td>
+        <td class="num">${n2(bonifPct)}</td><td class="num">${n2(letra === 'A' ? l.descuento / k : l.descuento)}</td><td class="num">${n2(letra === 'A' ? l.base : l.neto)}</td>${letra === 'A' ? `<td class="num">${alic}</td><td class="num">${n2(l.neto)}</td>` : ''}</tr>`;
+    }).join('');
+    const fila = (t, v, grande) => `<tr><td class="num" style="padding:1mm 4mm${grande ? ';font-size:11pt' : ''}"><b>${t}: $</b></td><td class="num" style="width:28mm${grande ? ';font-size:11pt' : ''}"><b>${n2(v)}</b></td></tr>`;
+    const ivaDe = pct => calc.porAlicuota.filter(a => a.pct === pct).reduce((s, a) => s + a.iva, 0);
+    totales = letra === 'A'
+      ? [fila('Importe Neto Gravado', calc.neto), ...[27, 21, 10.5, 5, 2.5, 0].map(p => fila(`IVA ${String(p).replace('.', ',')}%`, ivaDe(p))), calc.noGravado ? fila('Importe Neto No Gravado', calc.noGravado) : '',
+        calc.exento ? fila('Importe Exento', calc.exento) : '', fila('Importe Otros Tributos', calc.tributos), fila('Importe Total', calc.total, true)].join('')
+      : [fila('Subtotal', calc.total - calc.tributos), fila('Importe Otros Tributos', calc.tributos), fila('Importe Total', calc.total, true)].join('');
+    // Factura B a consumidor final: se informa el IVA contenido (Régimen de Transparencia Fiscal al Consumidor, Ley 27.743)
+    if (letra === 'B') transp = `<div class="caja" style="padding:2mm 3mm;margin:-3mm 0 5mm"><b>Régimen de Transparencia Fiscal al Consumidor (Ley 27.743)</b>
+      <div style="display:flex;gap:10mm;margin-top:1mm"><span>IVA Contenido: <b>$ ${n2(calc.iva)}</b></span><span>Otros Impuestos Nacionales Indirectos: <b>$ ${n2(0)}</b></span></div></div>`;
+  }
   const copia = tipo => `<div class="fa">
     <div class="caja" style="text-align:center;font-size:14pt;font-weight:bold;padding:1.5mm 0;border-bottom:0">${tipo}</div>
     ${prueba ? '<div class="caja" style="border-bottom:0;color:#c00;text-align:center;font-weight:bold;font-size:8.5pt;padding:1mm">COMPROBANTE DE PRUEBA — SIN VALIDEZ FISCAL (entorno de homologación de ARCA)</div>' : ''}
@@ -2945,11 +3025,11 @@ async function imprimirFacturaArca(compId, emisores) {
         <div style="text-align:center;font-size:11pt;font-weight:bold;margin:3mm 8mm 8mm 0">${esc(razon.toUpperCase())}</div>
         <div style="margin-bottom:3mm"><b>Razón Social:</b> ${esc(razon.toUpperCase())}</div>
         <div style="margin-bottom:2mm;display:flex;gap:2mm"><b style="white-space:nowrap">Domicilio Comercial:</b><span>${esc(e.domicilio || '')}</span></div>
-        <div><b>Condición frente al IVA: &nbsp;Responsable Monotributo</b></div></div>
+        <div><b>Condición frente al IVA: &nbsp;${condEmisor}</b></div></div>
       <div style="position:absolute;left:50%;top:0;transform:translateX(-50%);background:#fff;border:1px solid #000;border-top:0;width:15mm;text-align:center;line-height:1">
-        <div style="font-size:22pt;font-weight:bold;padding-top:1mm">C</div><div style="font-size:6.5pt;font-weight:bold;padding:.5mm 0 1mm">COD. 011</div></div>
+        <div style="font-size:22pt;font-weight:bold;padding-top:1mm">${letra}</div><div style="font-size:6.5pt;font-weight:bold;padding:.5mm 0 1mm">COD. ${cod}</div></div>
       <div style="width:50%;padding:3mm 4mm 3mm 13mm">
-        <div style="font-size:17pt;font-weight:bold;margin-bottom:3mm">FACTURA</div>
+        <div style="font-size:17pt;font-weight:bold;margin-bottom:3mm">${nombreDoc}</div>
         <div style="margin-bottom:1mm"><b>Punto de Venta: &nbsp;${pv} &nbsp;&nbsp; Comp. Nro: &nbsp;${nroCmp}</b></div>
         <div style="margin-bottom:3mm"><b>Fecha de Emisión: &nbsp;${fdate(c.fecha_cbte)}</b></div>
         <div><b>CUIT:</b> ${esc(e.cuit)}</div>
@@ -2961,13 +3041,9 @@ async function imprimirFacturaArca(compId, emisores) {
       <div><b>Condición frente al IVA:</b> &nbsp;&nbsp;${esc(COND_RECEPTOR.find(([k]) => k === c.receptor_cond_iva)?.[1] || '')}</div>
       <div style="display:flex;gap:1mm;padding-left:16mm"><b>Domicilio:</b><span>${esc(domRec)}</span></div>
       <div style="grid-column:1/3;margin-top:1mm"><b>Condición de venta:</b> &nbsp;&nbsp;${esc(c.condicion_venta || 'Contado')}</div></div>
-    <table class="det" style="margin-top:1mm"><thead><tr><th style="width:7%">Código</th><th style="width:31%">Producto / Servicio</th><th class="num" style="width:9%">Cantidad</th><th style="width:9%">U. Medida</th>
-      <th class="num" style="width:11%">Precio Unit.</th><th style="width:7%">% Bonif</th><th class="num" style="width:10%">Imp. Bonif.</th><th class="num">Subtotal</th></tr></thead><tbody>${filas}</tbody></table>
+    <table class="det" style="margin-top:1mm">${thead}<tbody>${filas}</tbody></table>
     <div style="flex:1"></div>
-    <div class="caja" style="padding:8mm 3mm 2mm;margin-bottom:6mm"><table style="width:auto;margin-left:auto"><tbody>
-      <tr><td class="num" style="padding:1mm 4mm"><b>Subtotal: $</b></td><td class="num" style="width:28mm"><b>${n2(c.imp_total)}</b></td></tr>
-      <tr><td class="num" style="padding:1mm 4mm"><b>Importe Otros Tributos: $</b></td><td class="num"><b>0,00</b></td></tr>
-      <tr><td class="num" style="padding:1mm 4mm;font-size:11pt"><b>Importe Total: $</b></td><td class="num" style="font-size:11pt"><b>${n2(c.imp_total)}</b></td></tr></tbody></table></div>
+    <div class="caja" style="padding:8mm 3mm 2mm;margin-bottom:6mm"><table style="width:auto;margin-left:auto"><tbody>${totales}</tbody></table></div>${transp}
     <div style="display:flex;align-items:flex-start;gap:5mm;margin-bottom:30mm">
       <div style="width:27mm;flex-shrink:0">${qrHtml}</div>
       <div style="flex:1;padding-top:2mm"><div style="font-size:15pt;font-weight:900;letter-spacing:.5px">ARCA</div>
@@ -2976,7 +3052,7 @@ async function imprimirFacturaArca(compId, emisores) {
       <div style="padding-top:2mm;text-align:right"><div style="font-size:10pt"><b>CAE N°:</b> ${esc(c.cae)}</div><div style="font-size:10pt"><b>Fecha de Vto. de CAE:</b> ${fdate(c.cae_vto)}</div></div></div>
   </div>`;
   const titulo = document.title;
-  document.title = `${e.cuit}_011_${pv}_${nroCmp}`;   // el mismo nombre de archivo que usa ARCA al guardar en PDF
+  document.title = `${e.cuit}_${cod}_${pv}_${nroCmp}`;   // el mismo nombre de archivo que usa ARCA al guardar en PDF
   window.addEventListener('afterprint', function volver() { window.removeEventListener('afterprint', volver); document.title = titulo; });
   printHTML(`<style>.fa{font:8.5pt/1.3 Arial,Helvetica,sans-serif;color:#000;height:297mm;padding:8mm 8mm 0;box-sizing:border-box;display:flex;flex-direction:column;page-break-after:always;break-after:page}
       .fa:last-child{page-break-after:auto;break-after:auto}.fa table{width:100%;border-collapse:collapse}.fa .caja{border:1px solid #000}
@@ -3006,7 +3082,7 @@ ROUTES.facturas = async ({ q }) => {
   const montoPend = pendientes.reduce((s, x) => s + x.monto, 0);
   let filtro = q.get('estado') || 'pendiente', texto = '';
   view().innerHTML = `
-  <div class="page-head"><div><h1>Facturas</h1><div class="small muted">Control de qué ventas y entregas de service hay que facturar. ${puedeArca ? 'Desde acá se emite la Factura C en ARCA; "Marcar emitida" sirve para una que ya hiciste por otro lado.' : 'Es solo un registro: no emite nada en AFIP.'} El estado se carga al vender o entregar, o desde cada venta u orden.</div></div>
+  <div class="page-head"><div><h1>Facturas</h1><div class="small muted">Control de qué ventas y entregas de service hay que facturar. ${puedeArca ? 'Desde acá se emite la factura en ARCA; "Marcar emitida" sirve para una que ya hiciste por otro lado.' : 'Es solo un registro: no emite nada en AFIP.'} El estado se carga al vender o entregar, o desde cada venta u orden.</div></div>
     <div class="actions"><button class="btn" id="pdf-pend" title="Todas las pendientes de emitir (respetando la búsqueda), una hoja por cliente con el detalle de cada venta o service">🖨 Detalle para facturar (PDF)</button></div></div>
   <div class="grid grid-2" style="margin-bottom:1rem">
     <div class="card kpi"><div class="label">Pendientes de emitir</div><div class="value" style="${pendientes.length ? 'color:var(--warn)' : ''}">${pendientes.length}</div><div class="sub">${money(montoPend)} sin factura</div></div>

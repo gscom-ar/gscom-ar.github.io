@@ -10,7 +10,7 @@
 //                                     "pedido de certificado" (CSR) que se sube a ARCA
 //   guardar_certificado { certificado } → guarda el certificado que devolvió ARCA (verifica que corresponda a la clave)
 //   probar                          → entra a ARCA con el certificado y lista los puntos de venta habilitados
-//   emitir { items, receptor, clave } → emite una Factura C por lo indicado (ventas, services, recargos de cobros) y devuelve su CAE
+//   emitir { items, receptor, clave } → emite una Factura (C, o A / B si el emisor es Responsable Inscripto) por lo indicado (ventas, services, recargos de cobros) y devuelve su CAE
 // Todas llevan { emisor_id }: el CUIT, el punto de venta y el entorno (homologación / producción) salen de la tabla
 // arca_emisores, no del pedido. Cada emisor tiene su propia clave, certificado y ticket de acceso.
 // En Supabase: publicarla con "Verify JWT" ACTIVADO (es lo normal).
@@ -224,8 +224,152 @@ export function leerPadronA13(xml: string) {
   return { nombre, domicilio, estado: txt(plano, 'estadoClave') };
 }
 
-// ---------- Emisión de comprobantes (Factura C) ----------
+// ---------- Emisión de comprobantes (Factura C, y A o B si el emisor es Responsable Inscripto) ----------
 export const FACTURA_C = 11;
+
+// ===== MOTOR DE IVA: copia de js/iva.js, la genera tools/sincronizar-motor-iva.mjs (no editar acá) =====
+// =====================================================================
+// GScom — cálculo de IVA para facturar como Responsable Inscripto (Factura A y B). Funciones puras, sin dependencias:
+// las usa la pantalla y, copiadas igual, la función "arca" (hay una prueba que verifica que sean idénticas).
+//
+// Criterio: los precios son FINALES (con IVA incluido). Desde el total de cada grupo (por alícuota) se obtiene el
+// neto y el IVA de modo que  IVA = neto × alícuota  redondeado al centavo, que es lo que valida ARCA. Todo se calcula en
+// centavos enteros (nada de decimales flotantes). Si el total de un grupo no se puede partir exacto, el comprobante
+// queda con una diferencia de hasta 1 centavo por alícuota, que se informa en "redondeo".
+// =====================================================================
+
+// Alícuotas de IVA (el id es el código de ARCA)
+export const ALICUOTAS = [{ id: 5, pct: 21 }, { id: 4, pct: 10.5 }, { id: 6, pct: 27 }, { id: 8, pct: 5 }, { id: 9, pct: 2.5 }, { id: 3, pct: 0 }];
+export const idAlicuota = (pct: any) => ALICUOTAS.find((a: any) => a.pct === +pct)?.id ?? null;
+export const IVA_TIPOS = ['gravado', 'exento', 'no_gravado'];
+
+const aCent = (n: any) => { const x = +n || 0; return Math.round((x + Math.sign(x) * 1e-9) * 100); };
+const aPesos = (c: any) => c / 100;
+// división entera redondeando "half up" (num y den no negativos)
+const redDiv = (num: any, den: any) => Math.floor((2 * num + den) / (2 * den));
+
+// IVA de una base (en centavos) a la alícuota pct (21, 10.5, ...)
+export function ivaDe(baseCent: any, pct: any) { return redDiv(baseCent * Math.round(pct * 100), 10000); }
+
+// Parte el total de un grupo gravado (IVA incluido, en centavos) en { base, iva }.
+// Por defecto (totalFijo = false) se cumple siempre iva = ivaDe(base): si el total no se puede partir exacto, el comprobante queda
+// a 1 centavo del total de las líneas. Con totalFijo = true el TOTAL no se mueve nunca (iva = total − base) y en cambio el IVA puede
+// diferir 1 centavo de base × alícuota; ARCA decide cuál de las dos acepta (se prueba en el entorno de pruebas).
+export function dividirIva(totalCent: any, pct: any, totalFijo: any = false) {
+  if (!(pct > 0)) return { base: totalCent, iva: 0 };
+  const exacto = totalCent / (1 + pct / 100), b0 = Math.round(exacto);
+  if (totalFijo) return { base: b0, iva: totalCent - b0 };
+  let mejor = null;
+  for (let b = Math.max(0, b0 - 2); b <= b0 + 2; b++) {
+    const iva = ivaDe(b, pct), dif = Math.abs(b + iva - totalCent), cerca = Math.abs(b - exacto);
+    if (!mejor || dif < mejor.dif || (dif === mejor.dif && cerca < mejor.cerca)) mejor = { base: b, iva, dif, cerca };
+  }
+  return { base: mejor.base, iva: mejor.iva };
+}
+
+// Reparte 'monto' (centavos) entre los pesos dados en proporción, sin perder ningún centavo (mayor resto)
+export function prorratear(monto: any, pesos: any) {
+  const suma = pesos.reduce((s: any, p: any) => s + p, 0);
+  if (!suma || !monto) return pesos.map(() => 0);
+  const partes = pesos.map((p: any) => Math.floor(monto * p / suma));
+  let resto = monto - partes.reduce((s: any, x: any) => s + x, 0);
+  const orden = pesos.map((p: any, i: any) => [monto * p / suma - partes[i], i]).sort((a: any, b: any) => b[0] - a[0] || a[1] - b[1]);
+  for (let k = 0; resto > 0 && k < orden.length; k++, resto--) partes[orden[k][1]]++;
+  return partes;
+}
+
+/**
+ * Calcula el comprobante.
+ * @param lineas  [{ desc?, cant, precio, iva: { tipo: 'gravado'|'exento'|'no_gravado', alicuota: 21 } }]   precio unitario FINAL
+ * @param opciones { descuento?: monto en pesos (sobre el total con IVA, se reparte entre las líneas),
+ *                   totalFijo?: true para que el total nunca difiera de la suma de las líneas (ver dividirIva),
+ *                   tributos?: [{ id, desc, base, alicuota, importe }] (percepciones e impuestos aparte; importe = base × alícuota si no viene) }
+ * @returns montos en pesos: { neto, noGravado, exento, iva, tributos, total, porAlicuota: [{ id, pct, base, iva }], grupos, lineas, redondeo }
+ */
+export function calcularIva(lineas: any, opciones: any = {}) {
+  if (!Array.isArray(lineas) || !lineas.length) throw new Error('El comprobante no tiene líneas.');
+  const base = lineas.map((l: any, i: any) => {
+    const tipo = l.iva?.tipo ?? 'gravado', pct = tipo === 'gravado' ? +(l.iva?.alicuota ?? 21) : 0;
+    if (!IVA_TIPOS.includes(tipo)) throw new Error(`La línea ${i + 1} tiene una condición de IVA desconocida.`);
+    if (tipo === 'gravado' && idAlicuota(pct) == null) throw new Error(`La línea ${i + 1} tiene una alícuota de IVA que no existe (${l.iva?.alicuota}).`);
+    const cant = +l.cant, precio = +l.precio;
+    if (!(cant > 0) || !Number.isFinite(precio) || precio < 0) throw new Error(`La línea ${i + 1} tiene cantidad o precio inválido.`);
+    return { ...l, tipo, pct, totalCent: aCent(cant * precio) };
+  });
+  const bruto = base.reduce((s: any, l: any) => s + l.totalCent, 0), desc = aCent(opciones.descuento);
+  if (desc < 0 || desc > bruto) throw new Error('El descuento no puede ser negativo ni mayor al total.');
+  const dLinea = prorratear(desc, base.map((l: any) => l.totalCent));
+  const lineasC = base.map((l: any, i: any) => ({ ...l, descCent: dLinea[i], netoCent: l.totalCent - dLinea[i] }));
+
+  // grupos: cada alícuota gravada, y los exentos y no gravados
+  const grupos = new Map();
+  for (const l of lineasC) {
+    const clave = l.tipo === 'gravado' ? `g${l.pct}` : l.tipo;
+    const g = grupos.get(clave) || { clave, tipo: l.tipo, pct: l.pct, totalCent: 0 };
+    g.totalCent += l.netoCent; grupos.set(clave, g);
+  }
+  let neto = 0, iva = 0, exento = 0, noGravado = 0;
+  const porAlicuota = [], salida = [];
+  for (const g of [...grupos.values()].sort((a: any, b: any) => a.clave.localeCompare(b.clave, undefined, { numeric: true }))) {
+    if (g.tipo === 'exento') { exento += g.totalCent; salida.push({ clave: g.clave, tipo: g.tipo, total: aPesos(g.totalCent), base: aPesos(g.totalCent), iva: 0 }); continue; }
+    if (g.tipo === 'no_gravado') { noGravado += g.totalCent; salida.push({ clave: g.clave, tipo: g.tipo, total: aPesos(g.totalCent), base: aPesos(g.totalCent), iva: 0 }); continue; }
+    const { base: b, iva: i } = dividirIva(g.totalCent, g.pct, !!opciones.totalFijo);
+    neto += b; iva += i;
+    porAlicuota.push({ id: idAlicuota(g.pct), pct: g.pct, base: aPesos(b), iva: aPesos(i) });
+    salida.push({ clave: g.clave, tipo: g.tipo, pct: g.pct, total: aPesos(b + i), base: aPesos(b), iva: aPesos(i) });
+  }
+  const tributosL = (opciones.tributos || []).map((t: any) => {
+    const importe = t.importe != null && t.importe !== '' ? aCent(t.importe) : redDiv(aCent(t.base) * Math.round((+t.alicuota || 0) * 100), 10000);
+    if (!(importe >= 0)) throw new Error('Un tributo tiene un importe inválido.');
+    return { id: +t.id, desc: String(t.desc || '').trim(), base: aPesos(aCent(t.base)), alicuota: +t.alicuota || 0, importe: aPesos(importe), _c: importe };
+  });
+  const trib = tributosL.reduce((s: any, t: any) => s + t._c, 0);
+  const total = neto + noGravado + exento + iva + trib;
+  const redondeo = total - trib - (bruto - desc);
+  return {
+    neto: aPesos(neto), noGravado: aPesos(noGravado), exento: aPesos(exento), iva: aPesos(iva), tributos: aPesos(trib), total: aPesos(total),
+    porAlicuota, grupos: salida, tributosDetalle: tributosL.map(({ _c, ...t }: any) => t), redondeo: aPesos(redondeo),
+    lineas: lineasC.map((l: any) => ({ desc: l.desc, cant: +l.cant, precio: +l.precio, tipo: l.tipo, pct: l.pct, total: aPesos(l.totalCent), descuento: aPesos(l.descCent), neto: aPesos(l.netoCent) })),
+  };
+}
+
+// Las líneas de importe negativo (descuento, bonificación) no son un producto: se toman como un descuento sobre el total, que se reparte
+// entre las demás líneas. Devuelve { lineas: las positivas, descuento: monto en pesos }.
+export function separarDescuentos(lineas: any) {
+  const pos = [], neg = [];
+  for (const l of lineas) (aCent((+l.cant) * (+l.precio)) < 0 ? neg : pos).push(l);
+  return { lineas: pos, descuento: aPesos(-neg.reduce((s: any, l: any) => s + aCent((+l.cant) * (+l.precio)), 0)) };
+}
+
+// Reparte la base y el IVA de cada grupo entre sus líneas (para imprimir el precio sin IVA y el IVA de cada renglón).
+// Las partes suman EXACTO la base y el IVA del grupo. Devuelve las líneas del cálculo con { base, iva } agregados.
+export function desglosarLineas(calc: any) {
+  const salida = calc.lineas.map((l: any) => ({ ...l, base: 0, iva: 0 }));
+  for (const g of calc.grupos) {
+    const idx = [];
+    salida.forEach((l: any, i: any) => { if ((l.tipo === 'gravado' ? 'g' + l.pct : l.tipo) === g.clave) idx.push(i); });
+    const pesos = idx.map((i: any) => aCent(salida[i].neto));
+    const bases = prorratear(aCent(g.base), pesos), ivas = prorratear(aCent(g.iva), pesos);
+    idx.forEach((i: any, k: any) => { salida[i].base = aPesos(bases[k]); salida[i].iva = aPesos(ivas[k]); });
+  }
+  return salida;
+}
+
+// ---------- Tipo de comprobante ----------
+// Emisor Monotributo: Factura C. Emisor Responsable Inscripto: A si el cliente es Responsable Inscripto o Monotributista, B para el resto
+// (consumidor final, exento, no categorizado...). Los números son los códigos de ARCA (condición IVA del receptor).
+const COND_RECEPTOR_CON_A = [1, 6, 13, 16];   // IVA Responsable Inscripto, Responsable Monotributo, Monotributista Social, Monotributo Trabajador Independiente Promovido
+export function tipoComprobante(condicionEmisor: any, condIvaReceptor: any) {
+  if (condicionEmisor !== 'Responsable Inscripto') return 11;
+  return COND_RECEPTOR_CON_A.includes(+condIvaReceptor) ? 1 : 6;
+}
+// Notas de crédito y de débito de cada tipo de factura, y su letra
+export const NOTAS = { 1: { credito: 3, debito: 2 }, 6: { credito: 8, debito: 7 }, 11: { credito: 13, debito: 12 } };
+export const LETRA = { 1: 'A', 2: 'A', 3: 'A', 6: 'B', 7: 'B', 8: 'B', 11: 'C', 12: 'C', 13: 'C' };
+export const CODIGO_FORMULARIO = { 1: '001', 2: '002', 3: '003', 6: '006', 7: '007', 8: '008', 11: '011', 12: '012', 13: '013' };
+export const NOMBRE_TIPO = { 1: 'FACTURA', 2: 'NOTA DE DÉBITO', 3: 'NOTA DE CRÉDITO', 6: 'FACTURA', 7: 'NOTA DE DÉBITO', 8: 'NOTA DE CRÉDITO', 11: 'FACTURA', 12: 'NOTA DE DÉBITO', 13: 'NOTA DE CRÉDITO' };
+// ===== FIN DEL MOTOR DE IVA =====
+
 export const hoyArg = () => new Date(Date.now() - 3 * 3600_000).toISOString().slice(0, 10);
 const aFchArca = (iso: string) => iso.replace(/-/g, '');
 const imp = (n: number) => (Math.round(n * 100) / 100).toFixed(2);
@@ -235,15 +379,19 @@ const COND_IVA_RECEPTOR = [1, 4, 5, 6, 7, 15];   // RI, Exento, Consumidor final
 export const CONDICIONES_VENTA = ['Contado', 'Cuenta Corriente', 'Tarjeta de Débito', 'Tarjeta de Crédito', 'Transferencia Bancaria', 'Otros medios de pago electrónico', 'Cheque', 'Otra'];
 const EN_CURSO_MS = 45_000;                        // pasado este tiempo, un comprobante "pendiente" se averigua con ARCA
 
-// Pedido de CAE para una factura C: el orden de los campos es el que exige el esquema de ARCA (WSDL de FECAESolicitar)
+// Pedido de CAE: el orden de los campos es el que exige el esquema de ARCA (WSDL de FECAESolicitar).
+// Factura C: sin IVA (neto = total). Factura A y B: 'ri' trae el cálculo del motor (neto, IVA por alícuota, exento, no gravado, tributos).
 export function armarSolicitud(p: { auth: string; pto: number; tipo: number; numero: number; fecha: string; concepto: number; docTipo: number; docNro: string;
-  condIva: number; total: number; asoc?: { tipo: number; pto: number; nro: number; cuit: string; fecha: string } }) {
+  condIva: number; total: number; ri?: any; asoc?: { tipo: number; pto: number; nro: number; cuit: string; fecha: string } }) {
+  const t = p.ri ? { total: p.ri.total, conc: p.ri.noGravado, neto: p.ri.neto, ex: p.ri.exento, trib: p.ri.tributos, iva: p.ri.iva } : { total: p.total, conc: 0, neto: p.total, ex: 0, trib: 0, iva: 0 };
+  const tribXml = p.ri?.tributosDetalle?.length ? `<Tributos>${p.ri.tributosDetalle.map((x: any) => `<Tributo><Id>${x.id}</Id><Desc>${escXml(String(x.desc || '').slice(0, 80))}</Desc><BaseImp>${imp(x.base)}</BaseImp><Alic>${imp(x.alicuota)}</Alic><Importe>${imp(x.importe)}</Importe></Tributo>`).join('')}</Tributos>` : '';
+  const ivaXml = p.ri?.porAlicuota?.length ? `<Iva>${p.ri.porAlicuota.map((a: any) => `<AlicIva><Id>${a.id}</Id><BaseImp>${imp(a.base)}</BaseImp><Importe>${imp(a.iva)}</Importe></AlicIva>`).join('')}</Iva>` : '';
   const serv = p.concepto !== 1 ? `<FchServDesde>${aFchArca(p.fecha)}</FchServDesde><FchServHasta>${aFchArca(p.fecha)}</FchServHasta><FchVtoPago>${aFchArca(p.fecha)}</FchVtoPago>` : '';
   const asoc = p.asoc ? `<CbtesAsoc><CbteAsoc><Tipo>${p.asoc.tipo}</Tipo><PtoVta>${p.asoc.pto}</PtoVta><Nro>${p.asoc.nro}</Nro><Cuit>${p.asoc.cuit}</Cuit><CbteFch>${aFchArca(p.asoc.fecha)}</CbteFch></CbteAsoc></CbtesAsoc>` : '';
   return `${p.auth}<FeCAEReq><FeCabReq><CantReg>1</CantReg><PtoVta>${p.pto}</PtoVta><CbteTipo>${p.tipo}</CbteTipo></FeCabReq><FeDetReq><FECAEDetRequest>` +
     `<Concepto>${p.concepto}</Concepto><DocTipo>${p.docTipo}</DocTipo><DocNro>${p.docNro}</DocNro><CbteDesde>${p.numero}</CbteDesde><CbteHasta>${p.numero}</CbteHasta><CbteFch>${aFchArca(p.fecha)}</CbteFch>` +
-    `<ImpTotal>${imp(p.total)}</ImpTotal><ImpTotConc>0.00</ImpTotConc><ImpNeto>${imp(p.total)}</ImpNeto><ImpOpEx>0.00</ImpOpEx><ImpTrib>0.00</ImpTrib><ImpIVA>0.00</ImpIVA>` +
-    `${serv}<MonId>PES</MonId><MonCotiz>1</MonCotiz><CondicionIVAReceptorId>${p.condIva}</CondicionIVAReceptorId>${asoc}</FECAEDetRequest></FeDetReq></FeCAEReq>`;
+    `<ImpTotal>${imp(t.total)}</ImpTotal><ImpTotConc>${imp(t.conc)}</ImpTotConc><ImpNeto>${imp(t.neto)}</ImpNeto><ImpOpEx>${imp(t.ex)}</ImpOpEx><ImpTrib>${imp(t.trib)}</ImpTrib><ImpIVA>${imp(t.iva)}</ImpIVA>` +
+    `${serv}<MonId>PES</MonId><MonCotiz>1</MonCotiz><CondicionIVAReceptorId>${p.condIva}</CondicionIVAReceptorId>${asoc}${tribXml}${ivaXml}</FECAEDetRequest></FeDetReq></FeCAEReq>`;
 }
 const fchIso = (s: string | null) => s && /^\d{8}$/.test(s) ? `${s.slice(0, 4)}-${s.slice(4, 6)}-${s.slice(6, 8)}` : null;
 const msgs = (xml: string, grupo: string, item: string) => todas(etiqueta(xml, grupo) ?? '', item).map(e => `${etiqueta(e, 'Code')}: ${etiqueta(e, 'Msg')}`);
@@ -267,7 +415,8 @@ export function detalleLibre(d: unknown) {
   if (!Array.isArray(d) || !d.length || d.length > 60) return null;
   const lineas = d.map((l: any) => {
     const cant = Math.round(Number(l?.cant) * 1000) / 1000, precio = Math.round(Number(l?.precio) * 100) / 100;
-    return { desc: String(l?.desc ?? '').trim().slice(0, 200), cant, precio, sub: Math.round(cant * precio * 100) / 100 };
+    const iva = l?.iva && typeof l.iva === 'object' ? { tipo: String(l.iva.tipo), alicuota: Number(l.iva.alicuota ?? 0) } : null;
+    return { desc: String(l?.desc ?? '').trim().slice(0, 200), cant, precio, sub: Math.round(cant * precio * 100) / 100, ...(iva ? { iva } : {}) };
   });
   if (lineas.some(l => !l.desc || !Number.isFinite(l.cant) || !(l.cant > 0) || !Number.isFinite(l.precio) || Math.abs(l.precio) > 1e10)) return null;
   const total = Math.round(lineas.reduce((s, l) => s + l.sub, 0) * 100) / 100;
@@ -307,7 +456,7 @@ const publico = (r: any) => ({ id: r.id, emisor_id: r.emisor_id, entorno: r.ento
 
 export async function emitirFactura(admin: any, emisor: any, cred: any, cuerpo: any, usuarioId: string | null) {
   if (!emisor.activo) falla('Ese emisor está dado de baja.');
-  if (emisor.condicion !== 'Monotributo') falla('Por ahora solo se emite Factura C (emisores Monotributo).');
+  const esRI = emisor.condicion === 'Responsable Inscripto';   // Monotributo: Factura C. Responsable Inscripto: A o B, con el IVA discriminado
   if (!emisor.pto_venta) falla('A este emisor le falta elegir el punto de venta (Ajustes → Facturación electrónica → Probar conexión).');
   if (!cred?.certificado) falla('A este emisor le falta cargar el certificado (Ajustes → Facturación electrónica).');
   const entorno: Entorno = emisor.entorno === 'produccion' ? 'produccion' : 'homologacion';
@@ -325,9 +474,25 @@ export async function emitirFactura(admin: any, emisor: any, cred: any, cuerpo: 
     else falla('La factura sigue en proceso de confirmación con ARCA. No la repitas: esperá un minuto y volvé a tocar Emitir, que se verifica sola.');
   }
 
+  // 3) Receptor
+  const r = cuerpo.receptor ?? {};
+  const docTipo = Number(r.doc_tipo), condIva = Number(r.cond_iva);
+  let docNro = soloDigitos(r.doc_nro);
+  if (![80, 96, 99].includes(docTipo)) falla('Elegí el tipo de documento del cliente.');
+  if (!COND_IVA_RECEPTOR.includes(condIva)) falla('Elegí la condición frente al IVA del cliente.');
+  if (docTipo === 99) { docNro = '0'; if (condIva !== 5) falla('Un consumidor final sin identificar va con condición "Consumidor final".'); }
+  else if (docTipo === 80 && !cuitValido(docNro)) falla('El CUIT del cliente no es válido.');
+  else if (docTipo === 96 && !/^\d{6,9}$/.test(docNro)) falla('El DNI del cliente no es válido.');
+  const nombre = String(r.nombre || '').trim().slice(0, 100) || (docTipo === 99 ? 'Consumidor Final' : '');
+  const domicilio = String(r.domicilio || '').trim().slice(0, 200);
+  const condVenta = CONDICIONES_VENTA.includes(String(cuerpo.condicion_venta)) ? String(cuerpo.condicion_venta) : 'Contado';
+  // Tipo de comprobante: Monotributo emite C; Responsable Inscripto emite A (a Responsables Inscriptos y Monotributistas) o B (al resto)
+  const tipoCbte = tipoComprobante(emisor.condicion, condIva);
+  if (tipoCbte === 1 && !(docTipo === 80 && cuitValido(docNro))) falla('La Factura A necesita el CUIT del cliente (es Responsable Inscripto o Monotributista).');
+
   // 1b) Otro comprobante de este emisor todavía en curso: o se resuelve (si quedó colgado, se le pregunta a ARCA) o hay que esperar.
   //      Va antes de controlar duplicados: un intento anterior que se cortó puede haber quedado autorizado.
-  const { data: enCurso } = await admin.from('comprobantes_arca').select('*').eq('emisor_id', emisor.id).eq('entorno', entorno).eq('pto_venta', pto).eq('tipo_cbte', FACTURA_C).eq('estado', 'pendiente');
+  const { data: enCurso } = await admin.from('comprobantes_arca').select('*').eq('emisor_id', emisor.id).eq('entorno', entorno).eq('pto_venta', pto).eq('tipo_cbte', tipoCbte).eq('estado', 'pendiente');
   for (const e of enCurso ?? []) { const x = await resolverPendiente(admin, emisor, cred, e); if (x.estado === 'pendiente') falla('Hay otra factura emitiéndose en este momento. Esperá unos segundos y probá de nuevo.'); }
 
   // 2) Qué se factura: los montos salen de la base, no de lo que mande la pantalla
@@ -363,26 +528,26 @@ export async function emitirFactura(admin: any, emisor: any, cred: any, cuerpo: 
   // impiden la factura real. En pruebas se puede repetir la misma venta; solo se frena si hay una en curso.
   const { data: yaFact } = await admin.from('comprobante_items').select('origen, origen_id, comprobantes_arca!inner(estado, tipo_cbte, entorno)')
     .in('origen_id', items.map(i => i.id)).in('comprobantes_arca.estado', entorno === 'produccion' ? ['pendiente', 'emitido'] : ['pendiente'])
-    .eq('comprobantes_arca.tipo_cbte', FACTURA_C).eq('comprobantes_arca.entorno', entorno);
+    .in('comprobantes_arca.tipo_cbte', [1, 6, 11]).eq('comprobantes_arca.entorno', entorno);
   const dup = (yaFact ?? []).find((y: any) => items.some(i => i.origen === y.origen && i.id === y.origen_id));
   if (dup) {
     const que = `${dup.origen === 'venta' ? 'La venta' : dup.origen === 'service' ? 'El service' : 'El cobro'} #${dup.origen_id}`;
     falla(dup.comprobantes_arca?.estado === 'pendiente' ? `${que} tiene una factura en proceso de confirmación con ARCA. Esperá un minuto y volvé a intentar.` : `${que} ya tiene una factura de ARCA.`);
   }
-  const total = Math.round(items.reduce((s, i) => s + i.monto, 0) * 100) / 100;
+  let total = Math.round(items.reduce((s, i) => s + i.monto, 0) * 100) / 100;
+  // Factura A y B: el IVA se calcula sobre las líneas (cada una trae su alícuota o si es exenta / no gravada); los importes negativos
+  // (descuentos, bonificaciones) bajan el total de todas las demás en proporción. Los precios son finales (con IVA incluido).
+  let calc: any = null;
+  if (esRI) {
+    const lineasRI = items.flatMap(i => i.detalle ?? falla('Falta el detalle con el IVA de cada línea: recargá la pantalla y probá de nuevo.'));
+    if (lineasRI.some((l: any) => !l.iva)) falla('Falta el IVA de alguna línea.');
+    try {
+      const sep = separarDescuentos(lineasRI.map((l: any) => ({ cant: l.cant, precio: l.precio, iva: l.iva })));
+      calc = calcularIva(sep.lineas, { descuento: sep.descuento, totalFijo: !!cuerpo.total_fijo });
+    } catch (e) { falla((e as Error).message); }
+    total = calc.total;
+  }
 
-  // 3) Receptor
-  const r = cuerpo.receptor ?? {};
-  const docTipo = Number(r.doc_tipo), condIva = Number(r.cond_iva);
-  let docNro = soloDigitos(r.doc_nro);
-  if (![80, 96, 99].includes(docTipo)) falla('Elegí el tipo de documento del cliente.');
-  if (!COND_IVA_RECEPTOR.includes(condIva)) falla('Elegí la condición frente al IVA del cliente.');
-  if (docTipo === 99) { docNro = '0'; if (condIva !== 5) falla('Un consumidor final sin identificar va con condición "Consumidor final".'); }
-  else if (docTipo === 80 && !cuitValido(docNro)) falla('El CUIT del cliente no es válido.');
-  else if (docTipo === 96 && !/^\d{6,9}$/.test(docNro)) falla('El DNI del cliente no es válido.');
-  const nombre = String(r.nombre || '').trim().slice(0, 100) || (docTipo === 99 ? 'Consumidor Final' : '');
-  const domicilio = String(r.domicilio || '').trim().slice(0, 200);
-  const condVenta = CONDICIONES_VENTA.includes(String(cuerpo.condicion_venta)) ? String(cuerpo.condicion_venta) : 'Contado';
   // Concepto de la factura (1 Productos, 2 Servicios, 3 Productos y Servicios): el que se eligió en la pantalla; si no llega, se deduce
   // (con algún service entregado, "Productos y Servicios")
   const conceptoElegido = Number(cuerpo.concepto);
@@ -392,13 +557,15 @@ export async function emitirFactura(admin: any, emisor: any, cred: any, cuerpo: 
   // 5) Número: el siguiente al último autorizado en ARCA
   const tk = await ticketDe(admin, emisor.id, entorno, cred);
   const auth = authXml({ ...tk, cuit });
-  const ult = leerUltimo(await llamarWsfe(entorno, 'FECompUltimoAutorizado', `${auth}<PtoVta>${pto}</PtoVta><CbteTipo>${FACTURA_C}</CbteTipo>`));
+  const ult = leerUltimo(await llamarWsfe(entorno, 'FECompUltimoAutorizado', `${auth}<PtoVta>${pto}</PtoVta><CbteTipo>${tipoCbte}</CbteTipo>`));
   if (ult.nro == null) falla(`ARCA no informó el último número autorizado${ult.errores.length ? `: ${ult.errores.join(' · ')}` : ''}.`);
   const numero = ult.nro + 1;
 
   // 6) Se anota "pendiente" ANTES de pedir el CAE (si se corta la conexión, después se averigua)
-  const { data: fila, error: errIns } = await admin.from('comprobantes_arca').insert({ emisor_id: emisor.id, entorno, tipo_cbte: FACTURA_C, pto_venta: pto, numero, estado: 'pendiente', fecha_cbte: fecha,
-    concepto, receptor_doc_tipo: docTipo, receptor_doc_nro: docNro, receptor_nombre: nombre, receptor_cond_iva: condIva, receptor_domicilio: domicilio, condicion_venta: condVenta, cliente_id: items[0].cliente_id, imp_total: total, clave }).select().single();
+  const { data: fila, error: errIns } = await admin.from('comprobantes_arca').insert({ emisor_id: emisor.id, entorno, tipo_cbte: tipoCbte, pto_venta: pto, numero, estado: 'pendiente', fecha_cbte: fecha,
+    concepto, receptor_doc_tipo: docTipo, receptor_doc_nro: docNro, receptor_nombre: nombre, receptor_cond_iva: condIva, receptor_domicilio: domicilio, condicion_venta: condVenta, cliente_id: items[0].cliente_id, imp_total: total, clave,
+    // Factura A y B: el desglose queda guardado (neto, IVA por alícuota...) para imprimirla y para el Libro IVA
+    ...(esRI ? { imp_neto: calc.neto, imp_no_gravado: calc.noGravado, imp_exento: calc.exento, imp_iva: calc.iva, imp_tributos: calc.tributos, iva: { modo: cuerpo.total_fijo ? 'fijo' : 'exacto', porAlicuota: calc.porAlicuota } } : {}) }).select().single();
   if (errIns) { if (errIns.code === '23505') falla('Hay otra factura emitiéndose en este momento. Esperá unos segundos y probá de nuevo.'); throw errIns; }
   const { error: errItems } = await admin.from('comprobante_items').insert(items.map(i => ({ comprobante_id: fila.id, origen: i.origen, origen_id: i.id, monto: i.monto, detalle: i.detalle })));
   if (errItems) { await admin.from('comprobantes_arca').delete().eq('id', fila.id); throw errItems; }
@@ -407,7 +574,7 @@ export async function emitirFactura(admin: any, emisor: any, cred: any, cuerpo: 
   let xml: string;
   try {
     const resp = await fetch(URLS[entorno].wsfe, { method: 'POST', headers: { 'Content-Type': 'text/xml; charset=utf-8', SOAPAction: 'http://ar.gov.afip.dif.FEV1/FECAESolicitar' },
-      body: sobreWsfe('FECAESolicitar', armarSolicitud({ auth, pto, tipo: FACTURA_C, numero, fecha, concepto, docTipo, docNro, condIva, total })), signal: AbortSignal.timeout(45_000) });
+      body: sobreWsfe('FECAESolicitar', armarSolicitud({ auth, pto, tipo: tipoCbte, numero, fecha, concepto, docTipo, docNro, condIva, total, ri: esRI ? calc : undefined })), signal: AbortSignal.timeout(45_000) });
     xml = await resp.text();
   } catch {
     return falla('No se pudo confirmar con ARCA si la factura se emitió. No la repitas: esperá un minuto y volvé a tocar Emitir, que se verifica sola.');

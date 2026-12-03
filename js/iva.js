@@ -103,6 +103,28 @@ export function calcularIva(lineas, opciones = {}) {
   };
 }
 
+// Las líneas de importe negativo (descuento, bonificación) no son un producto: se toman como un descuento sobre el total, que se reparte
+// entre las demás líneas. Devuelve { lineas: las positivas, descuento: monto en pesos }.
+export function separarDescuentos(lineas) {
+  const pos = [], neg = [];
+  for (const l of lineas) (aCent((+l.cant) * (+l.precio)) < 0 ? neg : pos).push(l);
+  return { lineas: pos, descuento: aPesos(-neg.reduce((s, l) => s + aCent((+l.cant) * (+l.precio)), 0)) };
+}
+
+// Reparte la base y el IVA de cada grupo entre sus líneas (para imprimir el precio sin IVA y el IVA de cada renglón).
+// Las partes suman EXACTO la base y el IVA del grupo. Devuelve las líneas del cálculo con { base, iva } agregados.
+export function desglosarLineas(calc) {
+  const salida = calc.lineas.map(l => ({ ...l, base: 0, iva: 0 }));
+  for (const g of calc.grupos) {
+    const idx = [];
+    salida.forEach((l, i) => { if ((l.tipo === 'gravado' ? 'g' + l.pct : l.tipo) === g.clave) idx.push(i); });
+    const pesos = idx.map(i => aCent(salida[i].neto));
+    const bases = prorratear(aCent(g.base), pesos), ivas = prorratear(aCent(g.iva), pesos);
+    idx.forEach((i, k) => { salida[i].base = aPesos(bases[k]); salida[i].iva = aPesos(ivas[k]); });
+  }
+  return salida;
+}
+
 // ---------- Tipo de comprobante ----------
 // Emisor Monotributo: Factura C. Emisor Responsable Inscripto: A si el cliente es Responsable Inscripto o Monotributista, B para el resto
 // (consumidor final, exento, no categorizado...). Los números son los códigos de ARCA (condición IVA del receptor).

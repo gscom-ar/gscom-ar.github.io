@@ -85,3 +85,27 @@ for (let n = 0; n < 20000 && m2 < 5; n++) {
 }
 ok(m2 === 0, `modo total fijo: 20.000 comprobantes, el total no se mueve nunca y el IVA queda a ≤ ${difIva} centavo de base × alícuota`);
 console.log(fallas ? `\n${fallas} FALLAS` : '\ntodo en orden (con total fijo)');
+
+// ---- descuentos y reparto por línea (para imprimir) ----
+{
+  const sep = I.separarDescuentos([{ cant: 1, precio: 100 }, { cant: 2, precio: -10 }, { cant: 1, precio: 50 }]);
+  ok(sep.lineas.length === 2 && sep.descuento === 20, 'separarDescuentos: las líneas negativas pasan a ser un descuento (20)');
+  let malos3 = 0;
+  for (let n = 0; n < 5000 && malos3 < 3; n++) {
+    const lineas = Array.from({ length: 1 + Math.floor(rnd() * 6) }, () => ({ cant: pick([1, 2, 3, 0.5]), precio: Math.round(rnd() * 500000) / 100 + 0.01, iva: pick(tipos) }));
+    const bruto = lineas.reduce((a, l) => a + Math.round((l.cant * l.precio + 1e-9) * 100), 0);
+    const r = I.calcularIva(lineas, { descuento: rnd() < 0.4 ? Math.floor(rnd() * bruto * 0.2) / 100 : 0, totalFijo: rnd() < 0.5 }), des = I.desglosarLineas(r), c = x => Math.round(x * 100);
+    const sb = des.reduce((a, l) => a + c(l.base), 0), si = des.reduce((a, l) => a + c(l.iva), 0), sn = des.reduce((a, l) => a + c(l.neto), 0);
+    const gb = r.grupos.reduce((a, g) => a + c(g.base), 0), gi = r.grupos.reduce((a, g) => a + c(g.iva), 0);
+    if (sb !== gb || si !== gi || des.some(l => l.base < 0 || l.iva < 0) || sn !== bruto - c(r.lineas.reduce((a, l) => a + l.descuento, 0))) { malos3++; console.log('MAL desglose', JSON.stringify({ lineas, sb, gb, si, gi })); }
+  }
+  ok(malos3 === 0, 'desglosarLineas: las líneas suman exacto la base y el IVA de cada grupo (5.000 comprobantes)');
+}
+// ---- la copia del motor en la función de ARCA tiene que estar al día ----
+{
+  const { execFileSync } = await import('node:child_process');
+  let sincronizada = true;
+  try { execFileSync(process.execPath, [path.join(aqui, 'sincronizar-motor-iva.mjs'), '--verificar'], { stdio: 'pipe' }); } catch { sincronizada = false; }
+  ok(sincronizada, 'el motor de IVA de la función de ARCA es idéntico a js/iva.js (si falla: node tools/sincronizar-motor-iva.mjs)');
+}
+console.log(fallas ? `\n${fallas} FALLAS en total` : '\ntodo en orden');

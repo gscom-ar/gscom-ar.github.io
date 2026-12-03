@@ -386,7 +386,7 @@ export const store = {
   // Facturas ya emitidas con ARCA y lo que cubre cada una
   async comprobantesArca() {
     const filas = await todas(() => sb.from('comprobante_items').select('origen, origen_id, comprobantes_arca!inner(id, emisor_id, entorno, tipo_cbte, pto_venta, numero, estado, fecha_cbte, imp_total, cae, cae_vto)')
-      .eq('comprobantes_arca.estado', 'emitido').eq('comprobantes_arca.tipo_cbte', 11).order('origen_id'));
+      .eq('comprobantes_arca.estado', 'emitido').in('comprobantes_arca.tipo_cbte', [1, 6, 11]).order('origen_id'));
     return filas.map(f => ({ origen: f.origen, origen_id: f.origen_id, comprobante: f.comprobantes_arca }));
   },
   async comprobanteArca(id) {
