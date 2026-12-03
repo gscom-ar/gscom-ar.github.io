@@ -470,3 +470,9 @@ a.chip { text-decoration: none; color: inherit; }
   .ae-linea .ae-precio { flex: 1 1 0; width: auto !important; min-width: 0; }
   .ae-linea .ae-sub { min-width: 0 !important; }
 }
+/* con IVA por línea (Factura A y B): el IVA va al lado de la descripción, así el precio tiene lugar */
+@media (max-width: 600px) {
+  .ae-linea:has(.ae-ivasel) .ae-desc { flex: 1 1 calc(100% - 6.9rem) !important; }
+  .ae-linea .ae-ivasel { order: 1; flex: 0 0 6.5rem; width: 6.5rem !important; }
+  .ae-linea:has(.ae-ivasel) > :not(.ae-desc):not(.ae-ivasel) { order: 2; }
+}

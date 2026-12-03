@@ -17,6 +17,7 @@ export const AYUDA = [
 <h3>Diciembre 2026</h3>
 <ul>
   <li><b>Facturas A y B (Responsable Inscripto):</b> si el emisor es Responsable Inscripto (Ajustes → Facturación electrónica), al emitir cada línea lleva su IVA (21 %, 10,5 %, 27 %, 5 %, 2,5 %, 0 %, exento o no gravado; sale del producto, si el negocio es Responsable Inscripto). GScom emite Factura A a clientes Responsables Inscriptos o Monotributistas (con su CUIT) y Factura B al resto, con el IVA discriminado como pide ARCA. Los precios siguen siendo finales, con IVA incluido. Para un negocio Monotributo no cambia nada.</li>
+  <li><b>Importes con centavos:</b> siempre se muestran con los dos decimales ($ 2.390,70, no $ 2.390,7).</li>
 </ul>
 <h3>Noviembre 2026</h3>
 <ul>

@@ -14,7 +14,9 @@ const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => [...el.querySelectorAll(s)];
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const fmtMoney = new Intl.NumberFormat('es-AR', { style: 'currency', currency: 'ARS', minimumFractionDigits: 0, maximumFractionDigits: 2 });
-const money = n => fmtMoney.format(+n || 0);
+// sin centavos: $ 14.500; con centavos, siempre los dos decimales: $ 2.390,70 (antes salía $ 2.390,7)
+const fmtMoneyCent = new Intl.NumberFormat('es-AR', { style: 'currency', currency: 'ARS', minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const money = n => { const v = Math.round((+n || 0) * 100) / 100; return (Number.isInteger(v) ? fmtMoney : fmtMoneyCent).format(v); };
 const toDate = iso => new Date(/^\d{4}-\d{2}-\d{2}$/.test(iso) ? iso + 'T00:00' : iso); // fechas sin hora = día local
 const fdate = iso => iso ? toDate(iso).toLocaleDateString('es-AR', { day: '2-digit', month: '2-digit', year: 'numeric' }) : '—';
 const fdatetime = iso => iso ? new Date(iso).toLocaleString('es-AR', { day: '2-digit', month: '2-digit', year: '2-digit', hour: '2-digit', minute: '2-digit' }) : '—';
@@ -6139,7 +6141,7 @@ async function pintarEmisorArca(emisores, sel) {
       ...(e && 'ingresos_brutos' in e || $('#arca-iibb').value.trim() ? { ingresos_brutos: $('#arca-iibb').value.trim() } : {}), ...extra };
   };
   const guardar = async datos => { const r = await store.guardarArcaEmisor({ id: e?.id, ...datos }); arcaSel = r.id; return r; };
-  const notaCond = () => { $('#arca-cond-nota').textContent = $('#arca-cond').value === 'Responsable Inscripto' ? 'Factura A y B con IVA discriminado: todavía en desarrollo; por ahora este emisor no puede emitir.' : ''; };
+  const notaCond = () => { $('#arca-cond-nota').textContent = $('#arca-cond').value === 'Responsable Inscripto' ? 'Factura A o B (según el cliente), con el IVA de cada línea. Es nuevo: emití primero una en el entorno de pruebas y revisala antes de pasar al real.' : ''; };
   $('#arca-cond').onchange = notaCond; notaCond();
   $('#arca-guardar').onclick = () => run(async () => { const d = leer(); if (!d) return; await guardar(d); toast(e ? 'Datos guardados' : 'Emisor creado'); pintarArca(); });
   if (!e) return;
