@@ -6,7 +6,7 @@
 // la pena avisarlo, una línea en "Novedades" (arriba de todo, la más nueva primero).
 // =====================================================================
 
-export const AYUDA_ACTUALIZADA = '2026-12-03';
+export const AYUDA_ACTUALIZADA = '2026-12-05';
 
 export const AYUDA = [
   // ------------------------------------------------------------------ General
@@ -16,6 +16,7 @@ export const AYUDA = [
 <p>Lo último que se agregó o cambió en GScom, de lo más nuevo a lo más viejo.</p>
 <h3>Diciembre 2026</h3>
 <ul>
+  <li><b>Vender un producto que no está cargado:</b> si escaneás un código que no existe, GScom te deja sumárselo a un producto que ya tenés (con otro código), cargarlo con lo mínimo (nombre y precio) o venderlo como <b>Varios</b>. Lo mismo si escribís un nombre que no está: con <b>Enter</b> sin elegir ninguno se abre el formulario. Lo cargado al vuelo queda <b>A revisar</b> en Productos hasta que completes los datos. Con ↓ y ↑ te movés por la lista y con Enter elegís.</li>
   <li><b>Facturas A y B (Responsable Inscripto):</b> si el emisor es Responsable Inscripto (Ajustes → Facturación electrónica), al emitir cada línea lleva su IVA (21 %, 10,5 %, 27 %, 5 %, 2,5 %, 0 %, exento o no gravado; sale del producto, si el negocio es Responsable Inscripto). GScom emite Factura A a clientes Responsables Inscriptos o Monotributistas (con su CUIT) y Factura B al resto, con el IVA discriminado como pide ARCA. Los precios siguen siendo finales, con IVA incluido. Para un negocio Monotributo no cambia nada.</li>
   <li><b>Importes con centavos:</b> siempre se muestran con los dos decimales ($ 2.390,70, no $ 2.390,7).</li>
 </ul>
@@ -73,7 +74,7 @@ export const AYUDA = [
     id: 'vender', titulo: 'Vender', grupo: 'Día a día', pantalla: 'vender',
     html: `
 <ol>
-  <li>Buscá el producto por nombre o código (o escaneá el código de barras) y agregalo. Para algo que no está cargado, usá <b>+ Ítem manual</b>.</li>
+  <li>Buscá el producto por nombre o código (o escaneá el código de barras) y agregalo: con ↓ y ↑ te movés por la lista y con Enter elegís (↑ desde el primero vuelve a la caja). Si no está cargado, Enter sin elegir ninguno abre un formulario para cargarlo con lo mínimo, sumarle el código a un producto que ya tenés o venderlo como <b>Varios</b>; lo cargado queda <b>A revisar</b> en Productos. Para algo suelto, también está <b>+ Ítem manual</b>.</li>
   <li>Elegí el cliente si hace falta (es obligatorio para dejarlo en cuenta corriente o para facturar a su nombre).</li>
   <li>Elegí la <b>forma de pago</b>. Se puede combinar más de una (por ejemplo, parte en efectivo y parte con tarjeta).</li>
   <li>Confirmá. Al terminar podés <b>imprimir</b> el ticket: se abre la vista previa de impresión y elegís la impresora.</li>

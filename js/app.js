@@ -681,30 +681,43 @@ ROUTES.vender = async ({ q }) => {
     else cart.items.push({ producto_id: p.id, descripcion: p.nombre, cantidad: 1, precio_unitario: +p.precio_venta, precio_lista: +p.precio_venta, stock: p.stock, es_servicio: p.es_servicio });
     scan.value = ''; sug.hidden = true; paintCart(); scan.focus();
   }
-  let results = [], sel = 0;
+  // sel = -1: ningún resultado marcado (el cursor sigue en la caja). Con ↓ se baja a la lista y con ↑ desde el primero se vuelve a la caja.
+  // Enter sin marcar nada: si el texto es un código que ya existe se agrega; si no, se ofrece cargarlo (producto nuevo o "Varios").
+  let results = [], sel = -1;
   const paintSug = () => {
-    sug.innerHTML = (results.map((p, i) => `<div class="${i === sel ? 'sel' : ''}" data-i="${i}">${prodSugHTML(p, cats)}</div>`).join('')
-      || '<div class="muted">Sin resultados</div>') + masResultados(results);
+    const t = scan.value.trim();
+    sug.innerHTML = results.map((p, i) => `<div class="${i === sel ? 'sel' : ''}" data-i="${i}">${prodSugHTML(p, cats)}</div>`).join('') + masResultados(results)
+      + `<div data-nuevo style="cursor:pointer;background:#fafbfc"><span class="small"><b>${results.length ? 'Si no es ninguno' : 'No hay coincidencias'}:</b> Enter para cargar <b>${esc(t)}</b> como producto nuevo o venderlo como Varios</span></div>`;
     $$('[data-i]', sug).forEach(d => d.onmousedown = e => { e.preventDefault(); add(results[+d.dataset.i]); });
+    $('[data-nuevo]', sug).onmousedown = e => { e.preventDefault(); noEstaCargado(); };
     $('.sel', sug)?.scrollIntoView({ block: 'nearest' });
   };
+  // ¿lo que se escribió parece un código de barras (y no un nombre o modelo)?
+  const parecidoACodigo = t => /^\d{6,40}$/.test(t) || (/^(?=.*\d)[0-9A-Za-z.\-]{6,40}$/.test(t) && !results.length);
+  function noEstaCargado() {
+    const t = scan.value.trim(); if (!t) return;
+    scan.value = ''; sug.hidden = true; sel = -1;
+    productoNuevoModal({ texto: t, esCodigo: parecidoACodigo(t), productos, cats,
+      alElegir: p => add(p),
+      alVarios: ({ descripcion, precio }) => { cart.items.push({ producto_id: null, descripcion, cantidad: 1, precio_unitario: precio, es_servicio: true }); paintCart(); scan.focus(); },
+      alCerrar: () => scan.focus() });
+  }
   scan.oninput = () => {
     const t = scan.value.trim();
     if (!t) { sug.hidden = true; return; }
     results = buscarProductos(productos, cats, t, undefined, { stockPrimero: true });
-    sel = 0; sug.hidden = false; paintSug();
+    sel = -1; sug.hidden = false; paintSug();
   };
   scan.onkeydown = e => {
-    if (e.key === 'ArrowDown') { sel = Math.min(sel + 1, results.length - 1); paintSug(); e.preventDefault(); }
-    if (e.key === 'ArrowUp') { sel = Math.max(sel - 1, 0); paintSug(); e.preventDefault(); }
+    if (e.key === 'ArrowDown') { if (!sug.hidden) { sel = Math.min(sel + 1, results.length - 1); paintSug(); } e.preventDefault(); }
+    if (e.key === 'ArrowUp') { sel = Math.max(sel - 1, -1); if (!sug.hidden) paintSug(); e.preventDefault(); }
     if (e.key === 'Enter') {
       e.preventDefault();
       const t = scan.value.trim(); if (!t) return;
+      if (sel >= 0 && results[sel]) return add(results[sel]);
       const exact = productos.find(p => tieneCodigo(p, t));
       if (exact) return add(exact);
-      if (results[sel]) return add(results[sel]);
-      if (/^[0-9A-Za-z.\-]{6,40}$/.test(t)) { scan.value = ''; sug.hidden = true; return codigoDesconocidoModal(t, productos, cats, p => add(p)); }
-      toast('No se encontró un producto con ese código', true);
+      noEstaCargado();
     }
     if (e.key === 'Escape') sug.hidden = true;
   };
@@ -823,7 +836,7 @@ ROUTES.vender = async ({ q }) => {
       if (cc) cc.monto = Math.round((cc.monto + favor) * 100) / 100; else pagos.push({ forma_pago: CUENTA_CORRIENTE, monto: favor });
     }
     const formaPago = pagos ? pagos.map(p => p.forma_pago).join(' + ') : cart.forma_pago;
-    const sinStock = cart.items.filter(i => i.producto_id && !i.es_servicio && i.cantidad > disponibleDe(i));
+    const sinStock = cart.items.filter(i => i.producto_id && !i.es_servicio && !productos.find(p => p.id === i.producto_id)?.a_revisar && i.cantidad > disponibleDe(i));
     if (sinStock.length && !confirm(`Hay ${sinStock.length} producto(s) sin stock disponible suficiente según el sistema (contando lo reservado para otros clientes). ¿Registrar la venta igual?`)) return;
     if (cart.editId) {
       // Si cambia el cliente o el total, pedir confirmación explícita con el antes y el después
@@ -984,7 +997,7 @@ ROUTES.productos = async ({ q }) => {
   const reservados = reservasPorProducto(encargos);
   let filtro = q.get('bajo') ? 'bajo' : 'todos', texto = '', prov = q.get('prov') || '';
   const provName = id => proveedores.find(p => p.id === id)?.nombre || '';
-  const aRevisar = p => (p.descripcion || '').startsWith('⚠');
+  const aRevisar = p => !!p.a_revisar || (p.descripcion || '').startsWith('⚠');
   view().innerHTML = `
   <div class="page-head apilada barra-acciones"><h1>Productos y stock <span class="muted small">(${productos.length})</span></h1><div class="actions">
     <button class="btn primary" id="nuevo">+ Nuevo producto</button><a class="btn" href="#/inventario">Carga rápida de stock</a><a class="btn" href="#/elit" title="Catálogo del mayorista Elit">Catálogo Elit</a><a class="btn" href="tienda.html" target="_blank" rel="noopener">Ver tienda ↗</a>
@@ -1031,7 +1044,7 @@ ROUTES.productos = async ({ q }) => {
     $('#rows').innerHTML = l.map(p => `<tr class="click" data-id="${p.id}">
       <td><input type="checkbox" data-sel="${p.id}" ${prodSel.has(p.id) ? 'checked' : ''}></td>
       <td class="mono small">${esc(p.codigo_barras)}${p.codigo_interno ? ' <span class="pill blue" title="Código generado por GScom">int</span>' : ''}</td>
-      <td>${esc(p.nombre)}${p.elit_id ? ' <span class="pill violet" title="Producto del mayorista Elit: su costo se actualiza solo">Elit</span>' : ''}${p.foto_url ? ' <span title="Tiene foto">📷</span>' : ''}${p.publicado === false ? ' <span class="pill gray" title="No se muestra en la tienda online">oculto</span>' : ''}${p.marca || p.descripcion || p.proveedor_id ? `<div class="small muted">${[p.marca, p.descripcion, provName(p.proveedor_id) && `Prov.: ${provName(p.proveedor_id)}`].filter(Boolean).map(esc).join(' · ')}</div>` : ''}</td><td class="muted">${esc(catName(p.categoria_id))}</td>
+      <td>${esc(p.nombre)}${p.a_revisar ? ' <span class="pill amber" title="Cargado al vuelo desde Vender: completá los datos">a revisar</span>' : ''}${p.elit_id ? ' <span class="pill violet" title="Producto del mayorista Elit: su costo se actualiza solo">Elit</span>' : ''}${p.foto_url ? ' <span title="Tiene foto">📷</span>' : ''}${p.publicado === false ? ' <span class="pill gray" title="No se muestra en la tienda online">oculto</span>' : ''}${p.marca || p.descripcion || p.proveedor_id ? `<div class="small muted">${[p.marca, p.descripcion, provName(p.proveedor_id) && `Prov.: ${provName(p.proveedor_id)}`].filter(Boolean).map(esc).join(' · ')}</div>` : ''}</td><td class="muted">${esc(catName(p.categoria_id))}</td>
       <td class="num">${p.es_servicio ? '<span class="muted">—</span>' : `<span class="pill ${p.stock <= 0 ? 'red' : faltaStock(p) ? 'amber' : 'green'}">${p.stock}</span>${reservados.get(p.id) ? `<div class="small" style="color:#6b3fc4" title="Reservado para clientes">${reservados.get(p.id)} reserv.</div>` : ''}`}</td>
       <td class="num muted">${money(p.precio_costo)}</td>
       <td class="num nowrap">${margenDe(p) == null ? '<span class="muted">—</span>' : `${Math.round(margenDe(p))}%`}${p.margen != null ? ' <span class="pill blue" title="El precio de venta se calcula con el margen">auto</span>' : ''}</td>
@@ -1251,6 +1264,8 @@ async function productoModal(id, opts = {}) {
   const redondeo = neg.redondeo_precios ?? 1;
   const v = p || { nombre: '', codigo_barras: '', marca: '', descripcion: '', categoria_id: '', precio_costo: '', precio_venta: '', stock: '', stock_minimo: 1, es_servicio: false, ...opts.prefill };
   const m = modal(id ? 'Editar producto' : 'Nuevo producto', `
+    ${v.a_revisar ? `<div style="background:var(--warn-soft);padding:.6rem .8rem;border-radius:8px;margin-bottom:.9rem"><div class="small"><b>Producto cargado al vuelo desde Vender.</b> Tiene solo nombre y precio: completá marca, categoría, costo, stock y demás.</div>
+      <label class="small" style="display:flex;gap:.4rem;align-items:center;margin-top:.4rem"><input type="checkbox" name="ya_revisado" checked> Ya lo revisé (sacarlo de "A revisar")</label></div>` : ''}
     <div class="field"><label>Nombre *</label><input class="input" name="nombre" value="${esc(v.nombre)}"></div>
     <div class="row"><div class="field"><label>Marca</label><input class="input" name="marca" value="${esc(v.marca)}"></div>
       <div class="field"><label>Categoría</label><select class="input" name="categoria_id"><option value="">—</option>${categorias.map(c => `<option value="${c.id}" ${c.id === v.categoria_id ? 'selected' : ''}>${esc(c.nombre)}</option>`).join('')}<option value="__nueva">+ Nueva categoría…</option></select></div></div>
@@ -1322,6 +1337,7 @@ async function productoModal(id, opts = {}) {
     const data = { ...(id ? { id } : {}), publicado: f.publicado, destacado: f.destacado, descripcion_web: f.descripcion_web, etiqueta_web: f.etiqueta_web, nombre: f.nombre, marca: f.marca, descripcion: f.descripcion, proveedor_id: f.proveedor_id ? +f.proveedor_id : null, categoria_id: f.categoria_id && f.categoria_id !== '__nueva' ? +f.categoria_id : null,
       precio_costo: +f.precio_costo || 0, precio_venta: +f.precio_venta || 0, margen: f.por_margen ? +f.margen : null, stock_minimo: +f.stock_minimo || 0, es_servicio: f.es_servicio };
     data.codigo_barras = f.codigo_barras;
+    if (id && v.a_revisar) data.a_revisar = !f.ya_revisado;
     if (neg.iva_discriminado) { data.iva_condicion = f.iva_condicion; data.iva_alicuota = f.iva_condicion === 'gravado' ? +f.iva_alicuota : 0; }
     if (v.elit_id) data.elit_sigue_costo = !!f.elit_sigue_costo;
     if (!id) data.stock = +f.stock || 0;
@@ -4398,30 +4414,71 @@ function asignarCodigosModal(lista, alTerminar = () => {}) {
   pintar();
 }
 
-// En Vender: se escaneó un código que no tiene ningún producto → ¿a cuál corresponde?
-function codigoDesconocidoModal(codigo, productos, cats, alElegir) {
-  const sinCodigo = productos.filter(p => !p.es_servicio && p.activo !== false && p.codigo_interno).sort((a, b) => b.id - a.id);
-  const m = modal('Código desconocido', `
-    <p class="small" style="margin-bottom:.6rem">Ningún producto tiene el código <b class="mono">${esc(codigo)}</b>. Si es de un producto que cargaste sin código de barras, elegilo: se le guarda y entra a la venta.</p>
-    <div class="search"><input class="input" id="cd-q" placeholder="Buscar entre los productos sin código de barras" autocomplete="off"></div>
-    <div id="cd-res" style="margin-top:.5rem;max-height:50vh;overflow:auto"></div>`,
-    '<button class="btn" data-close>Cancelar</button><button class="btn" id="cd-nuevo">+ Crear producto nuevo</button>');
-  const pintar = () => {
-    const t = $('#cd-q', m.el).value.trim();
-    const l = (t ? buscarProductos(sinCodigo, cats, t) : sinCodigo).slice(0, 40);
-    $('#cd-res', m.el).innerHTML = l.map((p, i) => `<div data-i="${i}" style="padding:.5rem .3rem;border-bottom:1px solid var(--line);cursor:pointer">${prodSugHTML(p, cats)}</div>`).join('')
-      || `<p class="muted small">${sinCodigo.length ? 'Sin resultados.' : 'No hay productos sin código de barras.'}</p>`;
-    $$('[data-i]', m.el).forEach(x => x.onclick = () => run(async () => {
-      const p = l[+x.dataset.i];
-      await store.asignarCodigoBarras(p.id, codigo);
-      p.codigos_extra = [...(p.codigos_extra || []), p.codigo_barras]; p.codigo_barras = codigo; p.codigo_interno = false;
-      m.close(); toast(`Código guardado en ${p.nombre}`); alElegir(p);
-    }));
+// En Vender: lo que se escaneó o escribió no está en el catálogo.
+//  · Si es un código: primero se ofrece sumárselo a un producto que ya existe con otro código.
+//  · Si no, se carga con lo mínimo (queda "a revisar" en Productos para completarlo) o se vende como "Varios".
+function productoNuevoModal({ texto, esCodigo, productos, cats, alElegir, alVarios, alCerrar = () => {} }) {
+  const candidatos = productos.filter(p => !p.es_servicio && p.activo !== false);
+  const m = modal(esCodigo ? 'Código que no está cargado' : 'Producto que no está cargado', `
+    ${esCodigo ? `<p class="small" style="margin-bottom:.5rem">Ningún producto tiene el código <b class="mono">${esc(texto)}</b>. <b>¿Es un producto que ya tenés cargado con otro código?</b> Elegilo: se le suma este código y entra a la venta.</p>
+      <div class="search"><input class="input" id="pn-q" placeholder="Buscar por nombre, marca…" autocomplete="off"></div>
+      <div id="pn-res" style="margin:.4rem 0 .2rem;max-height:30vh;overflow:auto"></div>
+      <hr style="border:0;border-top:1px solid var(--line);margin:.8rem 0">
+      <p class="small" style="margin-bottom:.6rem"><b>Si no está cargado,</b> cargalo con lo mínimo; los demás datos los completás después desde Productos.</p>`
+    : `<p class="small" style="margin-bottom:.6rem"><b>${esc(texto)}</b> no está en el catálogo. Cargalo con lo mínimo; los demás datos los completás después desde Productos.</p>`}
+    <div class="field"><label>Nombre *</label><input class="input" name="nombre" value="${esCodigo ? '' : esc(texto)}" autocomplete="off"></div>
+    <div class="row"><div class="field"><label>Precio de venta *</label><input class="input" name="precio" type="number" step="any" min="0" inputmode="decimal"></div>
+      <div class="field" id="pn-costo"><label>Costo <span class="muted">(opcional)</span></label><input class="input" name="costo" type="number" step="any" min="0" inputmode="decimal"></div></div>
+    <div class="field" id="pn-cod"><label>Código de barras <span class="muted">(opcional)</span></label><input class="input mono" name="codigo" value="${esCodigo ? esc(texto) : ''}" placeholder="Si lo dejás vacío, GScom genera uno interno" autocomplete="off"></div>
+    <label class="small" style="display:flex;gap:.4rem;align-items:flex-start"><input type="checkbox" name="varios" style="margin-top:.15rem">
+      <span>Venderlo como <b>Varios</b> <span class="muted">— solo para esta venta: no se carga al catálogo ni lleva stock</span></span></label>`,
+    '<button class="btn" data-close>Cancelar</button><button class="btn primary" id="pn-ok">Cargar y agregar a la venta</button>');
+
+  const cerrado = new MutationObserver(() => { if (!document.body.contains(m.el)) { cerrado.disconnect(); alCerrar(); } });
+  cerrado.observe(document.body, { childList: true });
+
+  // Vincular con un producto que ya existe (solo cuando se escaneó un código)
+  if (esCodigo) {
+    const q = $('#pn-q', m.el), res = $('#pn-res', m.el);
+    let lista = [], marca = -1;
+    const elegir = p => run(async () => {
+      await store.agregarCodigoExtra(p.id, texto);
+      p.codigos_extra = [...(p.codigos_extra || []), texto];
+      m.close(); toast(`Código sumado a ${p.nombre}`); alElegir(p);
+    });
+    const pintar = () => {
+      const t = q.value.trim();
+      lista = t ? buscarProductos(candidatos, cats, t).slice(0, 8) : [];
+      if (marca >= lista.length) marca = lista.length - 1;
+      res.innerHTML = lista.map((p, i) => `<div data-i="${i}" class="${i === marca ? 'sel' : ''}" style="display:flex;justify-content:space-between;gap:.6rem;padding:.45rem .3rem;border-bottom:1px solid var(--line);cursor:pointer">${prodSugHTML(p, cats)}</div>`).join('')
+        || (t ? '<p class="muted small">Sin resultados.</p>' : '');
+      $$('[data-i]', res).forEach(x => x.onclick = () => elegir(lista[+x.dataset.i]));
+    };
+    q.oninput = () => { marca = -1; pintar(); };
+    q.onkeydown = e => {
+      if (e.key === 'ArrowDown') { marca = Math.min(marca + 1, lista.length - 1); pintar(); e.preventDefault(); }
+      else if (e.key === 'ArrowUp') { marca = Math.max(marca - 1, -1); pintar(); e.preventDefault(); }
+      else if (e.key === 'Enter') { e.preventDefault(); if (marca >= 0 && lista[marca]) elegir(lista[marca]); }
+    };
+    setTimeout(() => q.focus(), 60);
+  } else setTimeout(() => $('[name=precio]', m.el).focus(), 60);
+
+  // Cargar con lo mínimo, o vender como Varios
+  const chkVarios = $('[name=varios]', m.el), btn = $('#pn-ok', m.el);
+  chkVarios.onchange = () => {
+    $('#pn-costo', m.el).hidden = $('#pn-cod', m.el).hidden = chkVarios.checked;
+    btn.textContent = chkVarios.checked ? 'Agregar como Varios' : 'Cargar y agregar a la venta';
   };
-  $('#cd-q', m.el).oninput = pintar;
-  $('#cd-nuevo', m.el).onclick = () => { m.close(); productoModal(null, { prefill: { codigo_barras: codigo }, onSaved: p => { productos.push(p); alElegir(p); } }); };
-  pintar();
-  setTimeout(() => $('#cd-q', m.el).focus(), 50);
+  btn.onclick = () => run(async () => {
+    const f = formData(m.el);
+    if (!f.nombre || !(+f.precio > 0)) return toast('Completá nombre y precio de venta', true);
+    if (f.varios) { m.close(); return alVarios({ descripcion: f.nombre, precio: +f.precio }); }
+    if (f.codigo && !/^[0-9A-Za-z.\-]{4,40}$/.test(f.codigo)) return toast('El código de barras no es válido', true);
+    const r = await store.guardarProducto({ nombre: f.nombre, precio_venta: +f.precio, precio_costo: +f.costo || 0, codigo_barras: f.codigo,
+      a_revisar: true, publicado: false, stock_minimo: 0, es_servicio: false, stock: 0 });
+    productos.push(r); m.close(); toast('Producto cargado: queda "A revisar" en Productos'); alElegir(r);
+  });
+  $$('input[name]:not([type=checkbox])', m.el).forEach(i => i.onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); btn.click(); } });
 }
 
 async function nuevaCompra() {

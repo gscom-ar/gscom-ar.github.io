@@ -729,6 +729,16 @@ export const store = {
     if (p.codigo_barras && !p.codigos_extra.includes(p.codigo_barras)) p.codigos_extra.push(p.codigo_barras);
     p.codigo_barras = v; p.codigo_interno = false; save();
   },
+  async agregarCodigoExtra(productoId, codigo) {
+    const v = String(codigo || '').trim(), p = byId('productos', productoId);
+    if (!/^[0-9A-Za-z.-]{4,40}$/.test(v)) throw new Error(`El código "${v}" no es válido`);
+    if (!p) throw new Error('El producto no existe');
+    const igual = (a, b) => (a || '').toLowerCase() === b.toLowerCase();
+    if (igual(p.codigo_barras, v) || (p.codigos_extra || []).some(c => igual(c, v))) return;
+    const otro = db.productos.find(x => x.id !== p.id && (igual(x.codigo_barras, v) || (x.codigos_extra || []).some(c => igual(c, v))));
+    if (otro) throw new Error(`Ese código ya lo tiene otro producto: ${otro.nombre}`);
+    p.codigos_extra = [...(p.codigos_extra || []), v]; save();
+  },
   async codigosProveedor(proveedorId) { return clone((db.producto_codigos_proveedor || []).filter(c => c.proveedor_id === +proveedorId)); },
   async guardarCodigosProveedor(filas) {
     db.producto_codigos_proveedor ||= [];

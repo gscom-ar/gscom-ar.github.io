@@ -342,6 +342,7 @@ export const store = {
   },
   // Código de barras de fábrica (el interno que tenía queda como código extra) y códigos de cada proveedor
   async asignarCodigoBarras(productoId, codigo) { await q(sb.rpc('asignar_codigo_barras', { p_producto_id: productoId, p_codigo: codigo })); },
+  async agregarCodigoExtra(productoId, codigo) { await q(sb.rpc('agregar_codigo_extra', { p_producto_id: productoId, p_codigo: codigo })); },
   async codigosProveedor(proveedorId) { return proveedorId ? q(sb.from('producto_codigos_proveedor').select('*').eq('proveedor_id', proveedorId)) : []; },
   async guardarCodigosProveedor(filas) {
     if (filas.length) await q(sb.from('producto_codigos_proveedor').upsert(filas.map(f => ({ ...f, actualizado: new Date().toISOString() })), { onConflict: 'proveedor_id,codigo' }));
