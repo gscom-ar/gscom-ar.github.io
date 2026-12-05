@@ -562,7 +562,7 @@ ROUTES.vender = async ({ q }) => {
         <input class="input scan-input" id="scan" placeholder="Escaneá el código de barras o buscá por nombre…" autocomplete="off">
         <div class="suggest" id="sug" hidden></div>
       </div>
-      <p class="small muted" style="margin:.5rem 0 .3rem">Con lector USB: apuntá al código y se agrega solo. Enter agrega el primer resultado.</p>
+      <p class="small muted" style="margin:.5rem 0 .3rem">Con lector USB: apuntá al código y se agrega solo. Para elegir de la lista: ↓ y Enter, o un clic.</p>
       <div id="cart"></div>
     </div>
     <div class="card card-pad">
@@ -689,15 +689,18 @@ ROUTES.vender = async ({ q }) => {
     sug.innerHTML = results.map((p, i) => `<div class="${i === sel ? 'sel' : ''}" data-i="${i}">${prodSugHTML(p, cats)}</div>`).join('') + masResultados(results)
       + `<div data-nuevo style="cursor:pointer;background:#fafbfc"><span class="small"><b>${results.length ? 'Si no es ninguno' : 'No hay coincidencias'}:</b> Enter para cargar <b>${esc(t)}</b> como producto nuevo o venderlo como Varios</span></div>`;
     $$('[data-i]', sug).forEach(d => d.onmousedown = e => { e.preventDefault(); add(results[+d.dataset.i]); });
-    $('[data-nuevo]', sug).onmousedown = e => { e.preventDefault(); noEstaCargado(); };
+    $('[data-nuevo]', sug).onmousedown = e => { e.preventDefault(); noEstaCargado(false); };   // eligió "no es ninguno": no se le vuelven a mostrar
     $('.sel', sug)?.scrollIntoView({ block: 'nearest' });
   };
   // ¿lo que se escribió parece un código de barras (y no un nombre o modelo)?
   const parecidoACodigo = t => /^\d{6,40}$/.test(t) || (/^(?=.*\d)[0-9A-Za-z.\-]{6,40}$/.test(t) && !results.length);
-  function noEstaCargado() {
+  // conSugeridos: se apretó Enter habiendo resultados sin elegir ninguno → el formulario los muestra primero ("¿Es alguno de estos?"),
+  // así no se carga un producto repetido por apretar Enter de costumbre
+  function noEstaCargado(conSugeridos = true) {
     const t = scan.value.trim(); if (!t) return;
+    const sugeridos = conSugeridos ? results.slice(0, 6) : [];
     scan.value = ''; sug.hidden = true; sel = -1;
-    productoNuevoModal({ texto: t, esCodigo: parecidoACodigo(t), productos, cats,
+    productoNuevoModal({ texto: t, esCodigo: parecidoACodigo(t), productos, cats, sugeridos,
       alElegir: p => add(p),
       alVarios: ({ descripcion, precio }) => { cart.items.push({ producto_id: null, descripcion, cantidad: 1, precio_unitario: precio, es_servicio: true }); paintCart(); scan.focus(); },
       alCerrar: () => scan.focus() });
@@ -4417,7 +4420,7 @@ function asignarCodigosModal(lista, alTerminar = () => {}) {
 // En Vender: lo que se escaneó o escribió no está en el catálogo.
 //  · Si es un código: primero se ofrece sumárselo a un producto que ya existe con otro código.
 //  · Si no, se carga con lo mínimo (queda "a revisar" en Productos para completarlo) o se vende como "Varios".
-function productoNuevoModal({ texto, esCodigo, productos, cats, alElegir, alVarios, alCerrar = () => {} }) {
+function productoNuevoModal({ texto, esCodigo, productos, cats, alElegir, alVarios, alCerrar = () => {}, sugeridos = [] }) {
   const candidatos = productos.filter(p => !p.es_servicio && p.activo !== false);
   const m = modal(esCodigo ? 'Código que no está cargado' : 'Producto que no está cargado', `
     ${esCodigo ? `<p class="small" style="margin-bottom:.5rem">Ningún producto tiene el código <b class="mono">${esc(texto)}</b>. <b>¿Es un producto que ya tenés cargado con otro código?</b> Elegilo: se le suma este código y entra a la venta.</p>
@@ -4425,6 +4428,10 @@ function productoNuevoModal({ texto, esCodigo, productos, cats, alElegir, alVari
       <div id="pn-res" style="margin:.4rem 0 .2rem;max-height:30vh;overflow:auto"></div>
       <hr style="border:0;border-top:1px solid var(--line);margin:.8rem 0">
       <p class="small" style="margin-bottom:.6rem"><b>Si no está cargado,</b> cargalo con lo mínimo; los demás datos los completás después desde Productos.</p>`
+    : sugeridos.length ? `<p class="small" style="margin-bottom:.5rem">Buscaste <b>${esc(texto)}</b> sin elegir ninguno de la lista. <b>¿Es alguno de estos?</b> Tocalo y se agrega.</p>
+      <div style="display:flex;flex-direction:column;gap:.35rem;margin-bottom:.4rem">${sugeridos.map((p, i) => `<button type="button" class="btn" data-sug="${i}" style="justify-content:space-between;text-align:left;gap:.8rem;width:100%"><span>${esc(p.nombre)}</span><span class="nowrap"><span class="muted small">${p.es_servicio ? '' : `stock ${p.stock} · `}</span><b>${money(p.precio_venta)}</b></span></button>`).join('')}</div>
+      <hr style="border:0;border-top:1px solid var(--line);margin:.8rem 0">
+      <p class="small" style="margin-bottom:.6rem"><b>Si no es ninguno,</b> cargalo con lo mínimo; los demás datos los completás después desde Productos.</p>`
     : `<p class="small" style="margin-bottom:.6rem"><b>${esc(texto)}</b> no está en el catálogo. Cargalo con lo mínimo; los demás datos los completás después desde Productos.</p>`}
     <div class="field"><label>Nombre *</label><input class="input" name="nombre" value="${esCodigo ? '' : esc(texto)}" autocomplete="off"></div>
     <div class="row"><div class="field"><label>Precio de venta *</label><input class="input" name="precio" type="number" step="any" min="0" inputmode="decimal"></div>
@@ -4434,6 +4441,7 @@ function productoNuevoModal({ texto, esCodigo, productos, cats, alElegir, alVari
       <span>Venderlo como <b>Varios</b> <span class="muted">— solo para esta venta: no se carga al catálogo ni lleva stock</span></span></label>`,
     '<button class="btn" data-close>Cancelar</button><button class="btn primary" id="pn-ok">Cargar y agregar a la venta</button>');
 
+  $$('[data-sug]', m.el).forEach(b => b.onclick = () => { m.close(); alElegir(sugeridos[+b.dataset.sug]); });
   const cerrado = new MutationObserver(() => { if (!document.body.contains(m.el)) { cerrado.disconnect(); alCerrar(); } });
   cerrado.observe(document.body, { childList: true });
 
@@ -4448,7 +4456,7 @@ function productoNuevoModal({ texto, esCodigo, productos, cats, alElegir, alVari
     });
     const pintar = () => {
       const t = q.value.trim();
-      lista = t ? buscarProductos(candidatos, cats, t).slice(0, 8) : [];
+      lista = t ? buscarProductos(candidatos, cats, t).slice(0, 8) : sugeridos.filter(p => !p.es_servicio);
       if (marca >= lista.length) marca = lista.length - 1;
       res.innerHTML = lista.map((p, i) => `<div data-i="${i}" class="${i === marca ? 'sel' : ''}" style="display:flex;justify-content:space-between;gap:.6rem;padding:.45rem .3rem;border-bottom:1px solid var(--line);cursor:pointer">${prodSugHTML(p, cats)}</div>`).join('')
         || (t ? '<p class="muted small">Sin resultados.</p>' : '');
@@ -4460,7 +4468,7 @@ function productoNuevoModal({ texto, esCodigo, productos, cats, alElegir, alVari
       else if (e.key === 'ArrowUp') { marca = Math.max(marca - 1, -1); pintar(); e.preventDefault(); }
       else if (e.key === 'Enter') { e.preventDefault(); if (marca >= 0 && lista[marca]) elegir(lista[marca]); }
     };
-    setTimeout(() => q.focus(), 60);
+    pintar(); setTimeout(() => q.focus(), 60);
   } else setTimeout(() => $('[name=precio]', m.el).focus(), 60);
 
   // Cargar con lo mínimo, o vender como Varios

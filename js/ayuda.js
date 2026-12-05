@@ -74,7 +74,7 @@ export const AYUDA = [
     id: 'vender', titulo: 'Vender', grupo: 'Día a día', pantalla: 'vender',
     html: `
 <ol>
-  <li>Buscá el producto por nombre o código (o escaneá el código de barras) y agregalo: con ↓ y ↑ te movés por la lista y con Enter elegís (↑ desde el primero vuelve a la caja). Si no está cargado, Enter sin elegir ninguno abre un formulario para cargarlo con lo mínimo, sumarle el código a un producto que ya tenés o venderlo como <b>Varios</b>; lo cargado queda <b>A revisar</b> en Productos. Para algo suelto, también está <b>+ Ítem manual</b>.</li>
+  <li>Buscá el producto por nombre o código (o escaneá el código de barras) y agregalo: con ↓ y ↑ te movés por la lista y con Enter elegís (↑ desde el primero vuelve a la caja). Si apretás Enter sin elegir ninguno, primero te muestra los que coinciden (<b>¿Es alguno de estos?</b>, tocás uno y se agrega), así no se carga un producto repetido sin querer. Si no es ninguno, en el mismo formulario podés cargarlo con lo mínimo, sumarle el código a un producto que ya tenés o venderlo como <b>Varios</b>; lo cargado queda <b>A revisar</b> en Productos. Para algo suelto, también está <b>+ Ítem manual</b>.</li>
   <li>Elegí el cliente si hace falta (es obligatorio para dejarlo en cuenta corriente o para facturar a su nombre).</li>
   <li>Elegí la <b>forma de pago</b>. Se puede combinar más de una (por ejemplo, parte en efectivo y parte con tarjeta).</li>
   <li>Confirmá. Al terminar podés <b>imprimir</b> el ticket: se abre la vista previa de impresión y elegís la impresora.</li>
