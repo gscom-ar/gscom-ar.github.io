@@ -16,6 +16,7 @@ export const AYUDA = [
 <p>Lo último que se agregó o cambió en GScom, de lo más nuevo a lo más viejo.</p>
 <h3>Diciembre 2026</h3>
 <ul>
+  <li><b>Mantenimiento → Exportar backup:</b> sección nueva en el menú. Baja a tu computadora una copia de todo GScom en un ZIP (ver <a href="#/ayuda/mantenimiento">Mantenimiento</a>).</li>
   <li><b>Eliminar un service cargado por error:</b> botón <b>Eliminar</b> dentro de la orden. Solo si no se entregó y no tiene anticipos ni cobros (ver <a href="#/ayuda/service">Service técnico</a>).</li>
   <li><b>Vender un producto que no está cargado:</b> si escaneás un código que no existe, GScom te deja sumárselo a un producto que ya tenés (con otro código), cargarlo con lo mínimo (nombre y precio) o venderlo como <b>Varios</b>. Lo mismo si escribís un nombre que no está: con <b>Enter</b> sin elegir ninguno se abre el formulario. Lo cargado al vuelo queda <b>A revisar</b> en Productos hasta que completes los datos. Con ↓ y ↑ te movés por la lista y con Enter elegís.</li>
   <li><b>Facturas A y B (Responsable Inscripto):</b> si el emisor es Responsable Inscripto (Ajustes → Facturación electrónica), al emitir cada línea lleva su IVA (21 %, 10,5 %, 27 %, 5 %, 2,5 %, 0 %, exento o no gravado; sale del producto, si el negocio es Responsable Inscripto). GScom emite Factura A a clientes Responsables Inscriptos o Monotributistas (con su CUIT) y Factura B al resto, con el IVA discriminado como pide ARCA. Los precios siguen siendo finales, con IVA incluido. Para un negocio Monotributo no cambia nada.</li>
@@ -52,7 +53,7 @@ export const AYUDA = [
   <li><b>Fichero:</b> cuentas corrientes (lo que deben los clientes).</li>
   <li><b>Facturas:</b> qué falta facturar y emisión en ARCA.</li>
   <li><b>Caja:</b> movimientos de plata del día y cierre.</li>
-  <li><b>Reportes</b>, <b>Tienda</b> (la tienda online) y <b>Ajustes</b>.</li>
+  <li><b>Reportes</b>, <b>Tienda</b> (la tienda online), <b>Mantenimiento</b> (backups) y <b>Ajustes</b>.</li>
 </ul>
 <h3>Con el teclado</h3>
 <ul>
@@ -266,6 +267,21 @@ export const AYUDA = [
   <li>Los clientes mandan <b>solicitudes</b> desde la tienda. Llegan con aviso y se confirman por WhatsApp.</li>
   <li>La tienda no muestra costos ni datos internos.</li>
 </ul>`,
+  },
+  {
+    id: 'mantenimiento', titulo: 'Mantenimiento', grupo: 'Negocio', pantalla: 'mantenimiento',
+    html: `
+<h3>Exportar backup</h3>
+<p>Baja a la computadora una copia de todo GScom en un archivo ZIP. Solo lee: no cambia nada en la app.</p>
+<ul>
+  <li><b>GScom.xlsx:</b> todos los datos, una hoja por tema (clientes, productos, ventas, service, caja, fichero…), para consultarlos con Excel.</li>
+  <li><b>datos.json:</b> los mismos datos, completos. Es el que sirve para restaurar.</li>
+  <li><b>fotos</b> y <b>facturas:</b> las fotos de los productos y los archivos de las facturas de compra. Se pueden dejar afuera destildando la opción.</li>
+</ul>
+<p><b>No incluye</b> las contraseñas de los usuarios ni los certificados de ARCA.</p>
+<p>Conviene hacerlo con la app sin uso en las otras computadoras: lo que se cargue mientras se arma puede quedar a medias en la copia. No cierres ni recargues la página hasta que se descargue.</p>
+<p>Guardalo en un lugar seguro, porque tiene datos de clientes, costos y cuentas. La pantalla muestra cuándo fue el último hecho desde esa computadora.</p>
+<p>Además, todos los días se hace solo un <b>backup automático</b> de los datos (sin fotos ni archivos), que se guarda 30 días fuera de GScom. Restaurar no se hace desde la app: hay que pedirlo.</p>`,
   },
   {
     id: 'ajustes', titulo: 'Ajustes', grupo: 'Negocio', pantalla: 'ajustes',

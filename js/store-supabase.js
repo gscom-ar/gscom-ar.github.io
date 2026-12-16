@@ -91,6 +91,25 @@ export const store = {
   },
 
   async negocio() { return q(sb.from('negocio').select('*').eq('id', 1).single()); },
+  // Backup manual (js/backup.js): una tabla completa, en tandas y ordenada por su clave. Controla la cantidad: si faltan filas, avisa.
+  async filasBackup(tabla, clave) {
+    if (tabla === 'tienda_config') return [{ id: 1, ...(await this.tiendaAdmin()).config }];   // esta tabla solo se lee por su función
+    const { count, error } = await sb.from(tabla).select('*', { count: 'exact', head: true });
+    if (error) check({ error: { ...error, message: error.message || 'no se pudo leer' } });
+    const filas = await todas(() => clave.reduce((c, k) => c.order(k), sb.from(tabla).select('*')));
+    if (filas.length < count) throw new Error(`se leyeron ${filas.length} de ${count} registros; probá de nuevo`);
+    return filas;
+  },
+  async archivoBackup(bucket, ruta) {
+    if (bucket === 'productos') {   // público
+      const r = await fetch(sb.storage.from(bucket).getPublicUrl(ruta).data.publicUrl);
+      if (!r.ok) throw new Error('HTTP ' + r.status);
+      return r.blob();
+    }
+    const { data, error } = await sb.storage.from(bucket).download(ruta);
+    if (error) throw error;
+    return data;
+  },
   async guardarNegocio(n) { await q(sb.from('negocio').update(n).eq('id', 1)); },
 
   // Productos

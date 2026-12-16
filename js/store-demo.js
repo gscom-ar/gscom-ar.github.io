@@ -98,6 +98,8 @@ export const store = {
   // Para probar el rol "Tienda" en el demo: localStorage.gscom_demo_rol = 'tienda'
   async perfil() { let rol = 'admin'; try { rol = localStorage.getItem('gscom_demo_rol') || 'admin'; } catch {} return { activo: true, rol, nombre: 'Demo' }; },
   async negocio() { return clone(db.negocio); },
+  async filasBackup(tabla) { const t = tabla === 'tienda_config' ? tiendaCfg() : db[tabla]; return clone(Array.isArray(t) ? t : t ? [{ id: 1, ...t }] : []); },
+  async archivoBackup() { throw new Error('En la demo no hay archivos guardados'); },
   async guardarNegocio(n) { Object.assign(db.negocio, n); save(); },
 
   // Productos

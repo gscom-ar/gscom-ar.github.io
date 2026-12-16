@@ -216,14 +216,14 @@ function waLink(telefono, texto) {
 // Router
 // =====================================================================
 // Secciones del menú: [ruta, nombre, ícono, bloque]. Los bloques se separan con una línea (como en Kioscos y Almacenes):
-// el día a día, la mercadería, los números y la tienda, y Ajustes abajo de todo.
+// el día a día, la mercadería, los números y la tienda, y Mantenimiento y Ajustes abajo de todo.
 const NAV = [
   ['inicio', 'Inicio', '🏠', 'dia'], ['vender', 'Vender', '🛒', 'dia'], ['service', 'Service', '🔧', 'dia'], ['caja', 'Caja', '💵', 'dia'],
   ['clientes', 'Clientes', '👥', 'dia'], ['fichero', 'Fichero', '📒', 'dia'], ['facturas', 'Facturas', '🧾', 'dia'],
   ['productos', 'Productos', '🏷️', 'mercaderia'], ['encargos', 'Encargos', '📦', 'mercaderia'], ['pedidos', 'Pedidos', '📝', 'mercaderia'],
   ['compras', 'Compras', '📥', 'mercaderia'], ['proveedores', 'Proveedores', '🚚', 'mercaderia'],
   ['reportes', 'Reportes', '📊', 'negocio'], ['graficos', 'Gráficos', '📈', 'negocio'], ['tienda', 'Tienda', '🌐', 'negocio'],
-  ['ajustes', 'Ajustes', '⚙️', 'admin'],
+  ['mantenimiento', 'Mantenimiento', '🛠️', 'admin'], ['ajustes', 'Ajustes', '⚙️', 'admin'],
 ];
 const nombreNav = r => NAV.find(n => n[0] === r)?.[1];
 // Rol del usuario: 'admin' (todo) o 'tienda' (solo la pestaña Tienda; la base no le deja ver nada más)
@@ -6045,6 +6045,47 @@ ROUTES.ayuda = async ({ id, q }) => {
   };
   $('#ay-buscar').oninput = lista;
   lista();
+};
+
+// ---------------------------------------------------------------------
+// Mantenimiento: por ahora, el backup manual (lo arma js/backup.js)
+// ---------------------------------------------------------------------
+let backupEnCurso = '';   // texto del avance mientras se arma (sigue aunque se cambie de pantalla)
+ROUTES.mantenimiento = async () => {
+  let ultimo = null;
+  try { ultimo = JSON.parse(localStorage.getItem('gscom_ultimo_backup') || 'null'); } catch { /* sin storage */ }
+  const dias = ultimo ? daysSince(ultimo.fecha) : 0;
+  view().innerHTML = `
+  <div class="page-head"><h1>Mantenimiento</h1></div>
+  <div class="card card-pad" style="max-width:760px"><h2>Exportar backup</h2>
+    <p class="small muted" style="margin-bottom:.8rem">Baja a esta computadora una copia de todo GScom en un archivo ZIP: los datos en Excel para consultarlos, los mismos datos completos para poder restaurarlos, y las fotos y facturas. No cambia nada en la app.</p>
+    <label class="small" style="display:flex;gap:.5rem;align-items:flex-start;margin-bottom:1rem"><input type="checkbox" id="bk-archivos" checked style="margin-top:.2rem">
+      <span><b>Incluir las fotos de productos y los archivos de facturas</b> <span class="muted">— sin ellos es más rápido y ocupa menos.</span></span></label>
+    <div style="display:flex;gap:.8rem;align-items:center;flex-wrap:wrap"><button class="btn primary" id="bk-exportar">Exportar backup</button><span class="small muted" id="bk-estado" role="status"></span></div>
+    <p class="small muted" style="margin-top:1rem">${ultimo ? `Último backup desde esta computadora: <b>${fdatetime(ultimo.fecha)}</b>${dias ? ` (hace ${dias} día${dias > 1 ? 's' : ''})` : ''}${ultimo.conArchivos ? '' : ', sin fotos ni facturas'}` : 'Todavía no se hizo ningún backup desde esta computadora'}</p>
+    <p class="small muted" style="margin-top:.6rem">Tiene datos de clientes, costos y cuentas: guardalo en un lugar seguro y, si podés, dejá otra copia fuera de esta computadora (un pendrive o un disco externo).</p>
+  </div>`;
+  const pintar = () => { if (!$('#bk-exportar')) return; $('#bk-exportar').disabled = $('#bk-archivos').disabled = !!backupEnCurso; $('#bk-estado').textContent = backupEnCurso; };
+  const avisar = t => { backupEnCurso = t; pintar(); };
+  pintar();
+  $('#bk-exportar').onclick = () => run(async () => {
+    if (backupEnCurso) return;
+    const conArchivos = $('#bk-archivos').checked;
+    avisar('Preparando…');
+    let b;
+    try {
+      const { armarBackup } = await modulo('./backup.js');
+      b = await armarBackup(store, { conArchivos, avisar });
+      const a = document.createElement('a'); a.href = URL.createObjectURL(b.blob); a.download = b.nombre; a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+      try { localStorage.setItem('gscom_ultimo_backup', JSON.stringify({ fecha: new Date().toISOString(), conArchivos })); } catch { /* sin storage */ }
+    } finally { avisar(''); }
+    if (parseHash().name === 'mantenimiento') await render();   // antes del cartel: al redibujar se cierran los modales
+    modal('Backup listo', `<p>Se descargó <b>${esc(b.nombre)}</b> (${(b.blob.size / 1048576).toLocaleString('es-AR', { maximumFractionDigits: 1 })} MB), en la carpeta de descargas.</p>
+        <p class="small muted" style="margin-top:.6rem">${b.registros.toLocaleString('es-AR')} registros${conArchivos ? ` y ${b.archivos.toLocaleString('es-AR')} archivos (fotos y facturas)` : ', sin fotos ni facturas'}.</p>
+        ${b.faltan.length ? `<p class="small" style="margin-top:.6rem"><b>No se pudieron bajar ${b.faltan.length} archivo(s)</b> (la lista está en LEEME.txt). Los datos están completos.</p>` : ''}`,
+        '<button class="btn primary" data-close>Listo</button>');
+  });
 };
 
 ROUTES.ajustes = async () => {
