@@ -968,6 +968,17 @@ export const store = {
     if (notaInterna.trim()) o.notas_internas = o.notas_internas ? `${o.notas_internas}\n${notaInterna.trim()}` : notaInterna.trim();
     await this.cambiarEstadoOrden(id, 'entregado', comentario);
   },
+  // igual que eliminar_orden en la base
+  async eliminarOrden(id) {
+    const o = byId('ordenes_servicio', id); if (!o) throw new Error('La orden no existe');
+    if (o.estado === 'entregado') throw new Error(`La orden #${o.numero} ya fue entregada: no se puede eliminar. Si la entrega fue un error, anulala.`);
+    const tiene = [[db.cc_movimientos, 'movimiento(s) en el Fichero'], [db.caja_movimientos, 'movimiento(s) de caja'], [db.stock_movimientos, 'movimiento(s) de stock']]
+      .map(([t, txt]) => [(t || []).filter(m => m.orden_id === o.id).length, txt]).filter(([n]) => n > 0).map(([n, txt]) => `${n} ${txt}`);
+    if (tiene.length) throw new Error(`No se puede eliminar la orden #${o.numero}: tiene ${tiene.join(', ')}. Esos movimientos quedan registrados aunque se hayan anulado, y no pueden quedar sin su orden.`);
+    ['orden_items', 'orden_estados', 'orden_presupuestos'].forEach(t => { if (db[t]) db[t] = db[t].filter(x => x.orden_id !== o.id); });
+    db.ordenes_servicio = db.ordenes_servicio.filter(x => x.id !== o.id);
+    save();
+  },
   async anularEntregaOrden(id) {
     const o = byId('ordenes_servicio', id);
     if (o.estado !== 'entregado') throw new Error('La orden no está entregada');

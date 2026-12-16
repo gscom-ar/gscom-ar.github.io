@@ -503,6 +503,11 @@ export const store = {
     if (!/^[0-9a-f-]{36}$/i.test(token || '')) return null;
     return q(sb.rpc('seguimiento_orden', { p_token: token }));
   },
+  async eliminarOrden(id) {
+    const r = await sb.rpc('eliminar_orden', { p_id: +id });
+    if (r.error?.code === 'PGRST202') throw new Error('Falta ejecutar el SQL 74 en Supabase para poder eliminar órdenes');
+    check(r);
+  },
   async anularEntregaOrden(id) { await q(sb.rpc('anular_entrega_orden', { p_orden_id: id })); },
   async eliminarMovimientoCaja(id) { await q(sb.rpc('eliminar_movimiento_caja', { p_id: id })); },
   async editarMovimientoCaja(id, { concepto, monto, forma_pago }) {

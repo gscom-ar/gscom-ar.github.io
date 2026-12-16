@@ -1976,7 +1976,7 @@ async function detalleOrden(id) {
 
   view().innerHTML = `
   <div class="page-head"><div><a href="#/service" class="small muted">← Service</a><h1>${tipoOrden(o).nombre} #${o.numero} ${pill(o.estado)}${respuestaPresu(o)}</h1></div>
-    <div class="actions"><button class="btn" id="imp">${cerrada ? 'Imprimir comprobante de entrega' : 'Imprimir comprobante'}</button>${cerrada ? '<button class="btn danger" id="anular-entrega">Anular entrega</button>' : '<button class="btn ok" id="entregar">Entregar y cobrar</button>'}</div></div>
+    <div class="actions"><button class="btn" id="imp">${cerrada ? 'Imprimir comprobante de entrega' : 'Imprimir comprobante'}</button>${cerrada ? '' : '<button class="btn danger" id="eliminar-orden" title="Para una orden cargada por error: solo si no tiene anticipos, cobros ni entregas">Eliminar</button>'}${cerrada ? '<button class="btn danger" id="anular-entrega">Anular entrega</button>' : '<button class="btn ok" id="entregar">Entregar y cobrar</button>'}</div></div>
   <div class="card card-pad" style="margin-bottom:1rem">${stepper(o.estado, o.tipo)}</div>
   ${esArmado ? '<div class="card card-pad" id="armador" style="margin-bottom:1rem"></div>' : ''}
   <div class="split">
@@ -2354,6 +2354,11 @@ async function detalleOrden(id) {
   }
 
   const factOrden = $('#fact-orden'); if (factOrden) factOrden.onclick = () => facturaModal(o, () => render(), true);
+  const elimOrd = $('#eliminar-orden');
+  if (elimOrd) elimOrd.onclick = () => run(async () => {
+    if (!confirm(`¿Eliminar la orden #${o.numero} de ${o.cliente.nombre}?\n\nEs para una orden cargada por error: se borra con su detalle, sus presupuestos y su historial, y el link de seguimiento deja de funcionar. No se puede deshacer.\n\nEl cliente y su equipo quedan cargados.`)) return;
+    await store.eliminarOrden(id); toast(`Orden #${o.numero} eliminada`); go('#/service');
+  });
   const anEnt = $('#anular-entrega');
   if (anEnt) anEnt.onclick = () => run(async () => {
     if (!confirm(`¿Anular la entrega? La orden vuelve a "Listo para retirar", los repuestos vuelven al stock y se descuenta el cobro (de caja o de la cuenta corriente).${o.facturacion === 'emitida' ? `\n\nOjo: ya tiene la factura emitida${o.factura_nro ? ` (N° ${o.factura_nro})` : ''}, vas a necesitar emitir la nota de crédito.` : ''}`)) return;

@@ -6,7 +6,7 @@
 // la pena avisarlo, una línea en "Novedades" (arriba de todo, la más nueva primero).
 // =====================================================================
 
-export const AYUDA_ACTUALIZADA = '2026-12-05';
+export const AYUDA_ACTUALIZADA = '2026-12-16';
 
 export const AYUDA = [
   // ------------------------------------------------------------------ General
@@ -16,6 +16,7 @@ export const AYUDA = [
 <p>Lo último que se agregó o cambió en GScom, de lo más nuevo a lo más viejo.</p>
 <h3>Diciembre 2026</h3>
 <ul>
+  <li><b>Eliminar un service cargado por error:</b> botón <b>Eliminar</b> dentro de la orden. Solo si no se entregó y no tiene anticipos ni cobros (ver <a href="#/ayuda/service">Service técnico</a>).</li>
   <li><b>Vender un producto que no está cargado:</b> si escaneás un código que no existe, GScom te deja sumárselo a un producto que ya tenés (con otro código), cargarlo con lo mínimo (nombre y precio) o venderlo como <b>Varios</b>. Lo mismo si escribís un nombre que no está: con <b>Enter</b> sin elegir ninguno se abre el formulario. Lo cargado al vuelo queda <b>A revisar</b> en Productos hasta que completes los datos. Con ↓ y ↑ te movés por la lista y con Enter elegís.</li>
   <li><b>Facturas A y B (Responsable Inscripto):</b> si el emisor es Responsable Inscripto (Ajustes → Facturación electrónica), al emitir cada línea lleva su IVA (21 %, 10,5 %, 27 %, 5 %, 2,5 %, 0 %, exento o no gravado; sale del producto, si el negocio es Responsable Inscripto). GScom emite Factura A a clientes Responsables Inscriptos o Monotributistas (con su CUIT) y Factura B al resto, con el IVA discriminado como pide ARCA. Los precios siguen siendo finales, con IVA incluido. Para un negocio Monotributo no cambia nada.</li>
   <li><b>Importes con centavos:</b> siempre se muestran con los dos decimales ($ 2.390,70, no $ 2.390,7).</li>
@@ -103,6 +104,7 @@ export const AYUDA = [
 </ol>
 <p>Cada cambio de estado se ve en el seguimiento del cliente. El mensaje que escribas al cambiarlo también lo ve.</p>
 <ul>
+  <li>Una orden cargada por error se borra con <b>Eliminar</b>, dentro de la orden. Se borran su detalle, presupuestos e historial, y el link de seguimiento deja de funcionar; el cliente y su equipo quedan. No se puede si ya se entregó o si alguna vez tuvo anticipos, cobros o una entrega (aunque se hayan anulado), porque esos movimientos quedarían sin su orden.</li>
   <li>Una entrega se puede anular: la orden vuelve a "Listo para retirar", los repuestos vuelven al stock y se descuenta el cobro.</li>
   <li>Los tickets de seguimiento que se imprimieron antes del cambio de dirección siguen funcionando.</li>
 </ul>`,
