@@ -37,8 +37,8 @@ export const URLS = {
 } as const;
 // Servicio de ARCA para consultar el padrón (constancia de inscripción): razón social, domicilio fiscal e impuestos de un CUIT
 export const SERVICIO_PADRON = 'ws_sr_constancia_inscripcion';
-// Padrón A13 (solo datos de identificación: nombre y domicilios). Se usa cuando la constancia tiene observaciones
-// y el servicio anterior devuelve solo los avisos, sin el nombre.
+// Padrón A13 (solo datos de identificación: nombre y domicilios). Se consulta además de la constancia para traer todos los
+// domicilios que informa ARCA, y el nombre cuando la constancia tiene observaciones y devuelve solo los avisos.
 export const SERVICIO_PADRON_A13 = 'ws_sr_padron_a13';
 export type Entorno = keyof typeof URLS;
 
@@ -129,8 +129,8 @@ export function leerLoginCms(respuesta: string) {
 }
 export function mensajeWsaa(msg: string, entorno: Entorno = 'produccion', servicio = 'wsfe') {
   if (servicio === SERVICIO_PADRON_A13 && /notAuthorized|no autorizado|computador fiscal/i.test(msg)) return entorno === 'homologacion'
-    ? 'Para traer el nombre de este CUIT falta autorizar el servicio "ws_sr_padron_a13" (WSASS → Crear autorización a servicio, con el alias gscomapp).'
-    : 'Para traer el nombre de este CUIT falta autorizar el servicio "ws_sr_padron_a13" (Administrador de Relaciones → Nueva relación → Consulta a Padrón Alcance 13, con el alias gscomapp).';
+    ? 'Para traer el nombre y todos los domicilios de este CUIT falta autorizar el servicio "ws_sr_padron_a13" (WSASS → Crear autorización a servicio, con el alias gscomapp).'
+    : 'Para traer el nombre y todos los domicilios de este CUIT falta autorizar el servicio "ws_sr_padron_a13" (Administrador de Relaciones → Nueva relación → Consulta a Padrón Alcance 13, con el alias gscomapp).';
   if (servicio === SERVICIO_PADRON && /notAuthorized|no autorizado|computador fiscal/i.test(msg)) return entorno === 'homologacion'
     ? 'El certificado de pruebas todavía no está autorizado para consultar el padrón. En ARCA, servicio "WSASS - Autogestión Certificados Homologación" → Crear autorización a servicio: elegí el alias del certificado (gscomapp), tu CUIT y el servicio "ws_sr_constancia_inscripcion".'
     : 'El certificado todavía no está autorizado para consultar el padrón. En ARCA, Administrador de Relaciones de Clave Fiscal → Nueva relación: elegí el servicio "Consulta de Constancia de Inscripción" (ws_sr_constancia_inscripcion) y, como representante (Computador Fiscal), el alias del certificado (gscomapp).';
@@ -184,6 +184,14 @@ async function ticketDe(admin: any, emisorId: number, entorno: Entorno, cred: { 
 export const sobrePadron = (a: { token: string; sign: string; cuit: string }, idPersona: string) =>
   `<?xml version="1.0" encoding="UTF-8"?><soapenv:Envelope xmlns:soapenv="http://schemas.xmlsoap.org/soap/envelope/" xmlns:a5="http://a5.soap.ws.server.puc.sr/"><soapenv:Header/><soapenv:Body>` +
   `<a5:getPersona_v2><token>${escXml(a.token)}</token><sign>${escXml(a.sign)}</sign><cuitRepresentada>${a.cuit}</cuitRepresentada><idPersona>${idPersona}</idPersona></a5:getPersona_v2></soapenv:Body></soapenv:Envelope>`;
+// Une listas de domicilios sin repetir el mismo (aunque cambien mayúsculas o signos)
+export function unirDomicilios(...listas: { tipo: string; domicilio: string }[][]) {
+  const vistos = new Set<string>();
+  return listas.flat().filter(d => {
+    const k = d.domicilio.toUpperCase().replace(/[^A-Z0-9Ñ]/g, '');
+    return !!k && !vistos.has(k) && !!vistos.add(k);
+  });
+}
 // Lee la respuesta: nombre (razón social o apellido y nombre), domicilio fiscal y la condición frente al IVA que se deduce de sus impuestos
 export function leerPadron(xml: string) {
   const f = etiqueta(xml, 'faultstring');
@@ -200,13 +208,13 @@ export function leerPadron(xml: string) {
   // 20 = Monotributo, 30 = IVA (responsable inscripto), 32 = IVA exento
   const condIva = mono ? 6 : impuestos.includes(30) ? 1 : impuestos.includes(32) ? 4 : null;
   const avisos = todas(errC ?? '', 'error').map(e => desescXml(e).trim()).filter(Boolean);
-  return { nombre, domicilio, cond_iva: condIva, estado: txt(gen, 'estadoClave'), avisos };
+  return { nombre, domicilio, domicilios: domicilio ? [{ tipo: 'FISCAL', domicilio }] : [], cond_iva: condIva, estado: txt(gen, 'estadoClave'), avisos };
 }
 
 export const sobrePadronA13 = (a: { token: string; sign: string; cuit: string }, idPersona: string) =>
   `<?xml version="1.0" encoding="UTF-8"?><soapenv:Envelope xmlns:soapenv="http://schemas.xmlsoap.org/soap/envelope/" xmlns:a13="http://a13.soap.ws.server.puc.sr/"><soapenv:Header/><soapenv:Body>` +
   `<a13:getPersona><token>${escXml(a.token)}</token><sign>${escXml(a.sign)}</sign><cuitRepresentada>${a.cuit}</cuitRepresentada><idPersona>${idPersona}</idPersona></a13:getPersona></soapenv:Body></soapenv:Envelope>`;
-// A13: nombre (razón social o apellido y nombre) y domicilio (el fiscal, o el primero que tenga)
+// A13: nombre (razón social o apellido y nombre), el domicilio principal (el fiscal, o el primero que tenga) y todos los que informa
 export function leerPadronA13(xml: string) {
   const f = etiqueta(xml, 'faultstring');
   if (f) return { error: desescXml(f) };
@@ -219,9 +227,12 @@ export function leerPadronA13(xml: string) {
     plano = plano.replace(new RegExp(`<(?:\\w+:)?${t}[ >][\\s\\S]*?</(?:\\w+:)?${t}>`, 'g'), '');
   const nombre = txt(plano, 'razonSocial') || [txt(plano, 'apellido'), txt(plano, 'nombre')].filter(Boolean).join(' ');
   const doms = todas(p, 'domicilio');
-  const dom = doms.find(d => /FISCAL/i.test(txt(d, 'tipoDomicilio'))) ?? doms[0] ?? null;
-  const domicilio = dom ? [txt(dom, 'direccion'), [txt(dom, 'localidad'), txt(dom, 'descripcionProvincia')].filter(Boolean).join(', ')].filter(Boolean).join(' - ') : '';
-  return { nombre, domicilio, estado: txt(plano, 'estadoClave') };
+  const armar = (d: string) => [txt(d, 'direccion'), [txt(d, 'localidad'), txt(d, 'descripcionProvincia')].filter(Boolean).join(', ')].filter(Boolean).join(' - ');
+  const lista = doms.map(d => ({ tipo: txt(d, 'tipoDomicilio'), domicilio: armar(d) }));
+  const fiscal = lista.findIndex(d => /FISCAL/i.test(d.tipo));
+  if (fiscal > 0) lista.unshift(...lista.splice(fiscal, 1));
+  const domicilios = unirDomicilios(lista);
+  return { nombre, domicilio: domicilios[0]?.domicilio ?? '', domicilios, estado: txt(plano, 'estadoClave') };
 }
 
 // ---------- Emisión de comprobantes (Factura C, y A o B si el emisor es Responsable Inscripto) ----------
@@ -668,17 +679,19 @@ export async function manejar(req: Request) {
       const tk = await ticketDe(admin, emisorId, entorno, cred, SERVICIO_PADRON);
       const r = leerPadron(await postXml(URLS[entorno].padron, sobrePadron({ ...tk, cuit }, id), ''));
       if ('error' in r) falla(/no existe/i.test(r.error!) ? 'ARCA no tiene registrado ese CUIT.' : `ARCA respondió: ${r.error}`);
-      // Constancia con observaciones: vino sin nombre. Se busca en el padrón A13 (nombre y domicilio).
-      if (!r.nombre) {
-        try {
-          const tk13 = await ticketDe(admin, emisorId, entorno, cred, SERVICIO_PADRON_A13);
-          const r13 = leerPadronA13(await postXml(URLS[entorno].padronA13, sobrePadronA13({ ...tk13, cuit }, id), ''));
-          if ('error' in r13) r.avisos.push(`No se pudo traer el nombre: ${r13.error}`);
-          else { r.nombre = r13.nombre; r.domicilio = r.domicilio || r13.domicilio; r.estado = r.estado || r13.estado; }
-        } catch (e) {
-          if (!(e instanceof ErrorUsuario)) throw e;
-          return json({ ok: true, cuit: id, ...r, falta_a13: e.message });
+      // Padrón A13: todos los domicilios, y el nombre si la constancia vino con observaciones y sin él.
+      // Si falla, la consulta sirve igual con lo que trajo la constancia.
+      try {
+        const tk13 = await ticketDe(admin, emisorId, entorno, cred, SERVICIO_PADRON_A13);
+        const r13 = leerPadronA13(await postXml(URLS[entorno].padronA13, sobrePadronA13({ ...tk13, cuit }, id), ''));
+        if ('error' in r13) r.avisos.push(`No se pudieron traer todos los datos: ${r13.error}`);
+        else {
+          r.nombre = r.nombre || r13.nombre; r.domicilio = r.domicilio || r13.domicilio; r.estado = r.estado || r13.estado;
+          r.domicilios = unirDomicilios(r.domicilios, r13.domicilios);
         }
+      } catch (e) {
+        if (!(e instanceof ErrorUsuario)) throw e;
+        return json({ ok: true, cuit: id, ...r, falta_a13: e.message });
       }
       return json({ ok: true, cuit: id, ...r });
     }

@@ -2747,6 +2747,7 @@ function emitirArcaModal(items, clientes, emisores, emisoresTodos, onDone) {
     <div id="ae-padron" class="small" style="margin:-.3rem 0 .7rem"></div>
     <div class="row"><div class="field"><label>Nombre / razón social</label><input class="input" id="ae-nombre" value="${esc(c?.nombre || '')}" placeholder="Consumidor Final"></div>
       <div class="field"><label>Condición frente al IVA</label><select class="input" id="ae-cond">${COND_RECEPTOR.map(([k, l]) => `<option value="${k}" ${k === (doc0 === 99 ? 5 : COND_APP_A_ARCA[c?.condicion_iva] || 5) ? 'selected' : ''}>${l}</option>`).join('')}</select></div></div>
+    <div class="field" id="ae-dom-box" hidden><label>Elegí el domicilio <span class="muted">(los que informa ARCA para este CUIT)</span></label><select class="input" id="ae-dom-sel"></select></div>
     <div class="row"><div class="field"><label>Domicilio</label><input class="input" id="ae-dom" value="${esc(c?.direccion || '')}"></div>
       <div class="field"><label>Condición de venta</label><select class="input" id="ae-cv">${CONDICIONES_VENTA.map(cv => `<option ${cv === condVentaDe(items[0]) ? 'selected' : ''}>${cv}</option>`).join('')}</select></div></div>
     <div class="row"><div class="field"><label>Conceptos a incluir</label><select class="input" id="ae-concepto">${Object.entries(CONCEPTOS_ARCA).map(([k, l]) => `<option value="${k}">${l}</option>`).join('')}</select>
@@ -2866,15 +2867,35 @@ function emitirArcaModal(items, clientes, emisores, emisoresTodos, onDone) {
     $('#ae-nro', m.el).disabled = cf; if (cf) { $('#ae-nro', m.el).value = ''; $('#ae-cond', m.el).value = '5'; }
     $('#ae-cond', m.el).disabled = cf;
     $('#ae-buscar', m.el).disabled = $('#ae-doc', m.el).value !== '80';
-    if ($('#ae-doc', m.el).value !== '80') { $('#ae-padron', m.el).innerHTML = ''; consultado = ''; }   // sin CUIT: no queda el aviso de una consulta anterior
+    if ($('#ae-doc', m.el).value !== '80') { $('#ae-padron', m.el).innerHTML = ''; consultado = ''; ponerDomicilios([]); }   // sin CUIT: no queda nada de una consulta anterior
   };
-  // Datos del CUIT según el padrón de ARCA: completa razón social y condición frente al IVA (y el domicilio, si estaba vacío)
+  // Domicilio del cliente: si ARCA informa más de uno (o distinto del de la ficha), se elige de la lista; el campo se puede editar igual.
+  // domAuto = domicilio tomado de ARCA, completado solo o elegido (se quita si cambian el CUIT; lo de la ficha o lo escrito a mano no se pisa).
+  let domOpciones = [], domAuto = '';
+  const normDom = t => String(t || '').toUpperCase().replace(/[^A-Z0-9Ñ]/g, '');
+  const marcarDomicilio = () => {
+    const i = domOpciones.findIndex(o => normDom(o.domicilio) === normDom($('#ae-dom', m.el).value));
+    $('#ae-dom-sel', m.el).value = i < 0 ? '' : String(i);
+  };
+  const ponerDomicilios = arca => {
+    const campo = $('#ae-dom', m.el), ficha = String(c?.direccion || '').trim();
+    if (domAuto && campo.value === domAuto) campo.value = ficha;
+    domAuto = '';
+    if (arca.length && !campo.value.trim()) campo.value = domAuto = arca[0].domicilio;
+    domOpciones = arca.map(d => ({ domicilio: d.domicilio, tipo: /FISCAL/i.test(d.tipo) ? 'Fiscal' : /LEGAL|REAL/i.test(d.tipo) ? 'Legal / real' : d.tipo || 'ARCA' }));
+    if (arca.length && ficha && !arca.some(d => normDom(d.domicilio) === normDom(ficha))) domOpciones.push({ domicilio: ficha, tipo: 'Ficha del cliente' });
+    $('#ae-dom-box', m.el).hidden = domOpciones.length < 2;
+    $('#ae-dom-sel', m.el).innerHTML = domOpciones.map((o, i) => `<option value="${i}">${esc(o.tipo)}: ${esc(o.domicilio)}</option>`).join('') + '<option value="">Otro (escribilo abajo)</option>';
+    marcarDomicilio();
+  };
+  // Datos del CUIT según el padrón de ARCA: completa razón social, condición frente al IVA y domicilio (si estaba vacío)
   let consultado = '';
   const buscarPadron = async (aMano = false) => {
     const nota = $('#ae-padron', m.el), cuit = soloDigitos($('#ae-nro', m.el).value);
     if ($('#ae-doc', m.el).value !== '80' || !cuitOk(cuit)) { if (aMano) nota.innerHTML = '<span style="color:var(--bad)">Escribí un CUIT válido.</span>'; return; }
     if (!aMano && consultado === cuit) return;
     consultado = cuit;
+    ponerDomicilios([]);
     nota.innerHTML = '<span class="muted">Consultando el padrón de ARCA…</span>';
     try {
       const p = await store.arca('padron', { emisor_id: emisorElegido().id, cuit });
@@ -2882,13 +2903,14 @@ function emitirArcaModal(items, clientes, emisores, emisoresTodos, onDone) {
       const antes = $('#ae-nombre', m.el).value.trim();
       if (p.nombre) $('#ae-nombre', m.el).value = p.nombre;
       if (p.cond_iva) { $('#ae-cond', m.el).value = String(p.cond_iva); repintar(); }
-      if (p.domicilio && !$('#ae-dom', m.el).value.trim()) $('#ae-dom', m.el).value = p.domicilio;
+      // (la función de ARCA sin actualizar devuelve un solo domicilio)
+      ponerDomicilios(p.domicilios?.length ? p.domicilios : p.domicilio ? [{ tipo: 'FISCAL', domicilio: p.domicilio }] : []);
       const cond = COND_RECEPTOR.find(([k]) => k === p.cond_iva)?.[1];
       nota.innerHTML = (p.nombre ? `<span style="color:var(--ok)">✓ Según ARCA:</span> <b>${esc(p.nombre)}</b>` : '<span style="color:var(--bad)">ARCA no devolvió el nombre de este CUIT</span>')
         + `${cond ? ` · ${esc(cond)}` : ' · <span class="muted">condición frente al IVA no informada: revisala</span>'}${p.estado && p.estado !== 'ACTIVO' ? ` · <b style="color:var(--bad)">CUIT ${esc(p.estado)}</b>` : ''}`
         + (p.falta_a13 ? `<div style="color:var(--bad)">${esc(p.falta_a13)}</div>` : '')
         + (emisorElegido().entorno !== 'produccion' ? '<div style="color:var(--bad)">Entorno de pruebas: el padrón de pruebas de ARCA puede devolver datos que no son los reales de ese CUIT. Revisalos (en el entorno real vienen los verdaderos).</div>' : '')
-        + (p.domicilio ? `<div class="muted">Domicilio fiscal: ${esc(p.domicilio)}</div>` : '')
+        + (p.domicilio && domOpciones.length < 2 ? `<div class="muted">Domicilio fiscal: ${esc(p.domicilio)}</div>` : '')
         + (antes && p.nombre && antes.toUpperCase() !== p.nombre.toUpperCase() ? `<div class="muted">En la ficha figuraba "${esc(antes)}": podés ponerlo en el domicilio si querés que aparezca.</div>` : '')
         + ((p.avisos || []).length ? `<div class="muted">Observaciones de ARCA sobre este CUIT (no impiden facturarle): ${esc(p.avisos.join(' · '))}</div>` : '');
     } catch (e) {
@@ -2902,6 +2924,14 @@ function emitirArcaModal(items, clientes, emisores, emisoresTodos, onDone) {
   $('#ae-cond', m.el).onchange = repintar;
   $('#ae-concepto', m.el).onchange = () => { conceptoManual = true; repintar(); };
   $('#ae-buscar', m.el).onclick = () => buscarPadron(true);
+  $('#ae-dom-sel', m.el).onchange = ev => {
+    const campo = $('#ae-dom', m.el);
+    const o = domOpciones[+ev.target.value];
+    if (ev.target.value === '') { domAuto = ''; return campo.select(); }
+    campo.value = o.domicilio;
+    domAuto = o.tipo === 'Ficha del cliente' ? '' : o.domicilio;
+  };
+  $('#ae-dom', m.el).oninput = () => { domAuto = ''; marcarDomicilio(); };
   $('#ae-nro', m.el).onchange = () => buscarPadron();
   $('#ae-total-in', m.el).onchange = ajustarTotal;
   $('#ae-total-in', m.el).onkeydown = ev => { if (ev.key === 'Enter') { ev.preventDefault(); ev.target.blur(); } };
