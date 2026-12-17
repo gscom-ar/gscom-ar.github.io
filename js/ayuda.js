@@ -16,7 +16,7 @@ export const AYUDA = [
 <p>Lo último que se agregó o cambió en GScom, de lo más nuevo a lo más viejo.</p>
 <h3>Diciembre 2026</h3>
 <ul>
-  <li><b>Elegir el domicilio del cliente al facturar:</b> si ARCA informa más de un domicilio para el CUIT (o uno distinto del de la ficha), al emitir aparece una lista para elegir cuál sale en la factura. También se puede escribir otro.</li>
+  <li><b>Elegir el domicilio del cliente al facturar:</b> al emitir aparece una lista con los domicilios que informa ARCA, el de la ficha y los que ya salieron en facturas anteriores a ese CUIT. Para una sucursal nueva, escribila en Domicilio: la próxima vez ya está en la lista.</li>
   <li><b>Mantenimiento → Exportar backup:</b> sección nueva en el menú. Baja a tu computadora una copia de todo GScom en un ZIP (ver <a href="#/ayuda/mantenimiento">Mantenimiento</a>).</li>
   <li><b>Eliminar un service cargado por error:</b> botón <b>Eliminar</b> dentro de la orden. Solo si no se entregó y no tiene anticipos ni cobros (ver <a href="#/ayuda/service">Service técnico</a>).</li>
   <li><b>Vender un producto que no está cargado:</b> si escaneás un código que no existe, GScom te deja sumárselo a un producto que ya tenés (con otro código), cargarlo con lo mínimo (nombre y precio) o venderlo como <b>Varios</b>. Lo mismo si escribís un nombre que no está: con <b>Enter</b> sin elegir ninguno se abre el formulario. Lo cargado al vuelo queda <b>A revisar</b> en Productos hasta que completes los datos. Con ↓ y ↑ te movés por la lista y con Enter elegís.</li>
@@ -172,7 +172,7 @@ export const AYUDA = [
 <ol>
   <li>Elegí quién factura (el emisor) y qué comprobantes entran. Debajo de cada uno se ve su detalle (los productos o trabajos), que es lo que se factura y sale impreso: podés cambiar la descripción, la cantidad y el precio de cada línea, quitarlas (✕) o agregar otras (+ Línea).</li>
   <li>El <b>total</b> también se puede cambiar (para facturar de menos, de más o redondear): la diferencia se agrega como una línea "Ajuste" o "Bonificación", que podés editar. Al lado se ve lo cobrado, para comparar.</li>
-  <li>GScom consulta el CUIT del cliente en ARCA y completa la razón social, la condición frente al IVA y el domicilio. Si ARCA informa más de un domicilio (o uno distinto del de la ficha), elegilo de la lista, o escribí otro. Revisalos antes de emitir.</li>
+  <li>GScom consulta el CUIT del cliente en ARCA y completa la razón social, la condición frente al IVA y el domicilio. Si hay más de un domicilio (de ARCA, de la ficha o usado en facturas anteriores a ese CUIT), elegilo de la lista, o escribí otro. Revisalos antes de emitir.</li>
   <li>Elegí la condición de venta (Contado, Cuenta Corriente, etc.) y emití.</li>
   <li>Imprimí la factura: sale en ORIGINAL, DUPLICADO y TRIPLICADO, como la de ARCA. Para solo el original, en la impresión elegí la página 1.</li>
 </ol>

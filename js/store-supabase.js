@@ -413,6 +413,12 @@ export const store = {
     const [c, items] = await Promise.all([q(sb.from('comprobantes_arca').select('*').eq('id', id).single()), q(sb.from('comprobante_items').select('*').eq('comprobante_id', id).order('origen').order('origen_id'))]);
     return { ...c, items };
   },
+  // Domicilios que ya salieron en facturas emitidas a ese CUIT (el más reciente primero), para volver a elegirlos
+  async domiciliosFacturados(cuit, entorno) {
+    const filas = await q(sb.from('comprobantes_arca').select('receptor_domicilio').eq('receptor_doc_tipo', 80).eq('receptor_doc_nro', cuit)
+      .eq('estado', 'emitido').eq('entorno', entorno).neq('receptor_domicilio', '').order('id', { ascending: false }).limit(200));
+    return filas.map(f => f.receptor_domicilio);
+  },
   async arcaEmisores() { return q(sb.from('arca_emisores').select('*').order('id')); },
   async guardarArcaEmisor({ id, ...datos }) {
     return id ? q(sb.from('arca_emisores').update(datos).eq('id', id).select().single()) : q(sb.from('arca_emisores').insert(datos).select().single());
