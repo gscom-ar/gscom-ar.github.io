@@ -6,7 +6,7 @@
 // la pena avisarlo, una línea en "Novedades" (arriba de todo, la más nueva primero).
 // =====================================================================
 
-export const AYUDA_ACTUALIZADA = '2026-12-17';
+export const AYUDA_ACTUALIZADA = '2026-12-23';
 
 export const AYUDA = [
   // ------------------------------------------------------------------ General
@@ -16,6 +16,7 @@ export const AYUDA = [
 <p>Lo último que se agregó o cambió en GScom, de lo más nuevo a lo más viejo.</p>
 <h3>Diciembre 2026</h3>
 <ul>
+  <li><b>Saldo a favor y anticipos:</b> al vender o entregar un service, si el cliente tiene dinero dejado como anticipo de otros encargos o services en curso, ahora se avisa (ese dinero se usa al entregarlos y no se puede aplicar a otra compra). Por eso el saldo que ofrece Vender puede ser menor que el del Fichero, que cuenta todo.</li>
   <li><b>Elegir el domicilio del cliente al facturar:</b> al emitir aparece una lista con los domicilios que informa ARCA, el de la ficha y los que ya salieron en facturas anteriores a ese CUIT. Para una sucursal nueva, escribila en Domicilio: la próxima vez ya está en la lista.</li>
   <li><b>Mantenimiento → Exportar backup:</b> sección nueva en el menú. Baja a tu computadora una copia de todo GScom en un ZIP (ver <a href="#/ayuda/mantenimiento">Mantenimiento</a>).</li>
   <li><b>Eliminar un service cargado por error:</b> botón <b>Eliminar</b> dentro de la orden. Solo si no se entregó y no tiene anticipos ni cobros (ver <a href="#/ayuda/service">Service técnico</a>).</li>

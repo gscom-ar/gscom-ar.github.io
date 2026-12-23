@@ -574,6 +574,7 @@ ROUTES.vender = async ({ q }) => {
         <div style="display:flex;gap:.4rem;align-items:center"><span class="small muted">Aplicar a esta venta</span>
           <input class="input" type="number" step="any" min="0" id="favor-monto" placeholder="0" style="width:130px;text-align:right"><button class="btn sm" id="favor-todo" type="button">Todo</button></div>
         <div class="small muted" id="favor-nota" style="margin-top:.25rem"></div></div>
+      <div class="small muted" id="anticipos-nota" style="margin:-.5rem 0 .9rem" hidden></div>
       <div class="field" id="pago-field"><label>Forma de pago</label><div class="pay-opts" id="pagos">
         ${FORMAS_COBRO.map(f => `<button class="chip" data-f="${f}">${f}</button>`).join('')}</div>
         <div id="plan-box" style="margin-top:.45rem"></div>
@@ -601,12 +602,14 @@ ROUTES.vender = async ({ q }) => {
 
   const scan = $('#scan'), sug = $('#sug');
   // Saldo a favor del cliente elegido (no vinculado a ninguna venta ni servicio): se ofrece aplicarlo, empezando en 0. No al editar una venta.
-  let favorLibre = 0, favorAparte = 0;
+  let favorLibre = 0, favorAparte = 0, favorAnticipos = 0;
   const baseVenta = () => cart.items.reduce((s, i) => s + i.cantidad * i.precio_unitario, 0) - (+cart.descuento || 0);
   const favorAplicado = base => cart.editId ? 0 : Math.min(Math.max(Math.round((+cart.favor || 0) * 100) / 100, 0), favorLibre, Math.max(Math.round(base * 100) / 100, 0));
   const cargarFavor = async () => {
-    const cid = cart.cliente_id; favorLibre = favorAparte = 0;
-    if (cid && !cart.editId) { const f = await saldoFavorLibre(+cid).catch(() => null); if (f && cid === cart.cliente_id) { favorLibre = f.libre; favorAparte = f.aparte; } }
+    const cid = cart.cliente_id; favorLibre = favorAparte = favorAnticipos = 0;
+    // los encargos que se entregan con esta venta no cuentan como "otros anticipos"
+    const entregando = (cart.encargoIds || (cart.encargoId ? [cart.encargoId] : [])).map(id => `encargo:${id}`);
+    if (cid && !cart.editId) { const f = await saldoFavorLibre(+cid, { excluir: entregando }).catch(() => null); if (f && cid === cart.cliente_id) { favorLibre = f.libre; favorAparte = f.aparte; favorAnticipos = f.anticipos; } }
     if (favorLibre < 0.01) cart.favor = 0;
     paintCart();
   };
@@ -764,6 +767,7 @@ ROUTES.vender = async ({ q }) => {
     const base = subtotal - cart.descuento, favor = favorAplicado(base), baseMedios = Math.round((base - favor) * 100) / 100;
     const partes = partesVenta(baseMedios), recargo = partes.reduce((s, p) => s + (p.recargo || 0), 0);
     $('#favor-box').hidden = !(favorLibre > 0.009);
+    $('#anticipos-nota').hidden = !(favorAnticipos > 0.009); $('#anticipos-nota').textContent = avisoAnticipos(favorAnticipos);
     $('#favor-libre').textContent = money(favorLibre);
     const fi = $('#favor-monto'); if (document.activeElement !== fi) fi.value = cart.favor ? cart.favor : '';
     $('#favor-nota').textContent = favor ? `Se descuentan ${money(favor)} de su saldo a favor: por esa parte no entra plata a la caja (ya entró cuando el cliente la dejó).` : `Es opcional: si no aplicás nada, se cobra todo con los medios de pago.${favorAparte > 0.009 ? ` Tiene además ${money(favorAparte)} a favor "sin aplicar a la deuda" (no se ofrece acá).` : ''}`;
@@ -2367,7 +2371,7 @@ async function detalleOrden(id) {
   const ent = $('#entregar');
   if (ent) ent.onclick = async () => {
     ent.disabled = true;
-    const [planes, favorInfo] = await Promise.all([planesPago(), saldoFavorLibre(o.cliente.id).catch(() => ({ libre: 0, aparte: 0 }))]);
+    const [planes, favorInfo] = await Promise.all([planesPago(), saldoFavorLibre(o.cliente.id, { excluir: [`orden:${o.id}`] }).catch(() => ({ libre: 0, aparte: 0, anticipos: 0 }))]);
     ent.disabled = false;
     const favorLibre = favorInfo.libre;   // saldo a favor del cliente que no está vinculado a ninguna venta ni servicio
     let favorApl = 0;                     // lo que se decide aplicar a esta entrega (arranca en 0)
@@ -2378,6 +2382,7 @@ async function detalleOrden(id) {
       <div class="field"><label>Total del trabajo</label><input class="input" type="number" step="any" min="0" id="tot" value="${sugerido}"></div>
       <p class="small muted" style="margin:-.4rem 0 .8rem">${tItems ? 'Sugerido: total del detalle final.' : o.presupuesto ? 'Sugerido: presupuesto.' : esArmado ? 'Cargá el total del trabajo.' : 'Poné 0 si no se cobra (garantía, sin reparación).'}</p>
       <table class="tbl small" style="margin-bottom:.8rem"><tbody id="cuentas-ent"></tbody></table>
+      ${favorInfo.anticipos > 0.009 ? `<div class="small muted" style="margin:-.4rem 0 .8rem">${avisoAnticipos(favorInfo.anticipos)}</div>` : ''}
       ${favorLibre > 0.009 ? `<div class="field"><label>Saldo a favor de ${esc(o.cliente.nombre)}: <b>${money(favorLibre)}</b></label>
         <div style="display:flex;gap:.4rem;align-items:center"><span class="small muted">Aplicar a esta entrega</span>
           <input class="input" type="number" step="any" min="0" id="favor-ent" placeholder="0" style="width:130px;text-align:right"><button class="btn sm" id="favor-ent-todo" type="button">Todo</button></div>
@@ -3658,12 +3663,18 @@ const esAnticipoPendiente = g => (g.encargo_id || g.orden_id) && g.pendiente < -
 // deja a favor, que se aplica solo a lo que se cargue a cuenta corriente después). Se puede ofrecer al vender o entregar: esa parte queda
 // como "cuenta corriente" de la venta/orden y el Fichero la cubre con este saldo, sin mover la caja.
 // aparte: lo cargado a mano "sin aplicar a la deuda": no se ofrece (el Fichero lo deja afuera a propósito).
-async function saldoFavorLibre(clienteId) {
+// anticipos: lo que dejó para encargos o services en curso: es de cada uno de ellos, no se ofrece (el Fichero lo cuenta en el saldo total).
+//   excluir: claves de los grupos que se están entregando justo ahora ('orden:12', 'encargo:5'): su anticipo no cuenta como "otro".
+async function saldoFavorLibre(clienteId, { excluir = [] } = {}) {
   const [movs, imps] = await Promise.all([store.ccMovimientos(clienteId), store.ccImputaciones(clienteId).catch(() => [])]);
-  const { libre } = deudaPorConcepto(movs, imps);
+  const { libre, grupos } = deudaPorConcepto(movs, imps);
   const aparte = movs.filter(m => m.tipo === 'ajuste' && m.manual && m.imputa_deuda === false).reduce((s, m) => s - m.monto, 0);
-  return { libre: Math.round(libre * 100) / 100, aparte: Math.round(aparte * 100) / 100 };
+  const anticipos = grupos.filter(g => esAnticipoPendiente(g) && !excluir.includes(g.clave)).reduce((s, g) => s - g.pendiente, 0);
+  const r2 = n => Math.round(n * 100) / 100;
+  return { libre: r2(libre), aparte: r2(aparte), anticipos: r2(anticipos) };
 }
+// Texto del aviso de anticipos en curso (Vender y entrega de service)
+const avisoAnticipos = monto => `Tiene además ${money(monto)} de anticipos de encargos o services en curso: se usan al entregarlos, no se pueden aplicar acá.`;
 
 // Recargos de cobros que se facturan: el recargo sigue a lo que pagó el cobro. Si la venta o el service no se factura, el recargo tampoco;
 // si el cobro cubrió cosas que se facturan y otras que no, se factura la parte proporcional. Se calcula con el estado actual de cada una.
