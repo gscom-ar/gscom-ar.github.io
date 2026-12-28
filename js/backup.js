@@ -47,7 +47,7 @@ export async function armarBackup(store, { conArchivos = true, avisar = () => {}
   avisar('Preparando…');
   let XLSX, fflate;
   try {
-    [XLSX, fflate] = await Promise.all([import('https://cdn.jsdelivr.net/npm/xlsx@0.18.5/+esm'), import('https://cdn.jsdelivr.net/npm/fflate@0.8.2/+esm')]);
+    [XLSX, fflate] = await Promise.all([import('https://fastly.jsdelivr.net/npm/xlsx@0.18.5/+esm'), import('https://fastly.jsdelivr.net/npm/fflate@0.8.2/+esm')]);
   } catch { throw new Error('No se pudo preparar el backup. Revisá la conexión a internet y probá de nuevo.'); }
 
   const fecha = new Date(), tablas = {};

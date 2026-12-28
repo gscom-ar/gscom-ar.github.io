@@ -3,7 +3,7 @@
 // Las operaciones que tocan varias tablas (ventas, compras, entregas)
 // son funciones SQL atómicas definidas en sql/01_esquema.sql.
 // =====================================================================
-import { createClient } from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm';
+import { createClient } from 'https://fastly.jsdelivr.net/npm/@supabase/supabase-js@2/+esm';
 import { SUPABASE_URL, SUPABASE_KEY } from './config.js';
 
 // Cómo se llegó a la página: el mail de "recuperar contraseña" vuelve con #...type=recovery (o #error_code=otp_expired si el enlace venció).

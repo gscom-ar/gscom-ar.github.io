@@ -4984,7 +4984,7 @@ async function detallePedido(id) {
   }
   const prov = proveedores.find(x => x.id === p.proveedor_id);
   $('#xls').onclick = () => run(async () => {
-    const XLSX = await import('https://cdn.jsdelivr.net/npm/xlsx@0.18.5/+esm');
+    const XLSX = await import('https://fastly.jsdelivr.net/npm/xlsx@0.18.5/+esm');
     const n = await store.negocio();
     const filas = [[`${n.nombre} — Pedido de mercadería N° ${p.numero}`], [`Proveedor: ${provName(p.proveedor_id)}`, '', `Fecha: ${fdate(p.fecha)}`],
       ...(p.notas ? [[`Notas: ${p.notas}`]] : []), [], ['Código', 'Producto', 'Cantidad'],
