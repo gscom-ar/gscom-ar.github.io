@@ -15,8 +15,8 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Roboto+Mono:wght@400;500&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="css/app.css?v=34">
-<script src="https://fastly.jsdelivr.net/npm/jsbarcode@3.11.6/dist/JsBarcode.all.min.js"></script>
-<script src="https://fastly.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.js"></script>
+<script src="libs/JsBarcode.all.min.js"></script>
+<script src="libs/qrcode.js"></script>
 </head>
 <body>
 <!-- En la PC: menú a la izquierda que se puede achicar (« »). En el celular: barra arriba con el botón ☰, que muestra la sección actual. -->
@@ -42,7 +42,7 @@
     '<p class="small">Abrila desde su dirección web (GitHub Pages) o, en esta computadora, ejecutá <code>node tools/servidor.js</code> y entrá a <b>http://localhost:5173</b>.</p></div>';
 </script>
 <div id="print-area"></div>
-<script type="module" src="js/app.js?v=143"></script>
+<script type="module" src="js/app.js?v=144"></script>
 <script>
   // instalable como app (celular / PC): service worker mínimo, no guarda copias
   if ('serviceWorker' in navigator && location.protocol !== 'file:') navigator.serviceWorker.register('sw.js').catch(() => {});

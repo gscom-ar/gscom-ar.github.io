@@ -3,8 +3,10 @@
 // Las operaciones que tocan varias tablas (ventas, compras, entregas)
 // son funciones SQL atómicas definidas en sql/01_esquema.sql.
 // =====================================================================
-import { createClient } from 'https://fastly.jsdelivr.net/npm/@supabase/supabase-js@2/+esm';
+import { libreria } from './librerias.js';
 import { SUPABASE_URL, SUPABASE_KEY } from './config.js';
+
+const { createClient } = await libreria('supabase.js', 'supabase');
 
 // Cómo se llegó a la página: el mail de "recuperar contraseña" vuelve con #...type=recovery (o #error_code=otp_expired si el enlace venció).
 // Se lee antes de crear el cliente porque este limpia la dirección al procesarla.

@@ -8,6 +8,8 @@
 // factura_celular y solicitudes_limite (temporales).
 // =====================================================================
 
+import { libreria } from './librerias.js';
+
 // [tabla, nombre de la hoja de Excel, clave única (para pedirla en tandas sin repetir ni saltear filas)]
 export const TABLAS_BACKUP = [
   ['negocio', 'Negocio'], ['perfiles', 'Usuarios'], ['planes_pago', 'Planes de pago'],
@@ -47,7 +49,7 @@ export async function armarBackup(store, { conArchivos = true, avisar = () => {}
   avisar('Preparando…');
   let XLSX, fflate;
   try {
-    [XLSX, fflate] = await Promise.all([import('https://fastly.jsdelivr.net/npm/xlsx@0.18.5/+esm'), import('https://fastly.jsdelivr.net/npm/fflate@0.8.2/+esm')]);
+    [XLSX, fflate] = await Promise.all([libreria('xlsx.full.min.js', 'XLSX'), libreria('fflate.js', 'fflate')]);
   } catch { throw new Error('No se pudo preparar el backup. Revisá la conexión a internet y probá de nuevo.'); }
 
   const fecha = new Date(), tablas = {};
