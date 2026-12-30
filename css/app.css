@@ -231,6 +231,13 @@ table.tbl { width: 100%; border-collapse: collapse; }
 .qty { display: flex; align-items: center; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
 .qty button { border: 0; background: #f5f6f8; width: 28px; height: 30px; cursor: pointer; }
 .qty input { width: 36px; border: 0; text-align: center; outline: none; }
+@media (max-width: 560px) {   /* carrito de Vender en el celular: el nombre a todo el ancho y, debajo, cantidad y total */
+  .cart-line { grid-template-columns: auto minmax(0,1fr) 28px; row-gap: .45rem; }
+  .cart-line > :first-child { grid-area: 1 / 1 / 2 / 3; }
+  .cart-line > .qty { grid-area: 2 / 1; }
+  .cart-line > .right { grid-area: 2 / 2 / 3 / 4; text-align: right; }
+  .cart-line > .x { grid-area: 1 / 3; align-self: start; }
+}
 .total-box { font-size: 2rem; font-weight: 600; font-variant-numeric: tabular-nums; }
 .suggest { position: absolute; left: 0; right: 0; top: 100%; background: #fff; border: 1px solid var(--line); border-radius: 8px; box-shadow: var(--shadow); z-index: 20; max-height: 420px; overflow-y: auto; margin-top: 4px; }
 .suggest > div { padding: .55rem .8rem; cursor: pointer; display: flex; justify-content: space-between; align-items: flex-start; gap: 1rem; border-bottom: 1px solid var(--line); }
