@@ -91,6 +91,17 @@ function estadoTienda(p) {
   return disp <= 0 ? 'encargo' : disp <= Math.max(p.stock_minimo, 1) ? 'ultimas' : 'disponible';
 }
 
+// Saldo de una orden entregada (mismo criterio que 76_seguimiento_saldo_entregadas.sql); null = no se puede asegurar
+function saldoEntregada(o) {
+  const movs = db.cc_movimientos.filter(m => m.cliente_id === o.cliente_id), imps = db.cc_imputaciones || [], suma = (l, f) => l.reduce((s, x) => s + +f(x), 0);
+  const vigentes = new Set(movs.filter(m => !m.anulado).map(m => m.id));
+  const debe = Math.round((suma(movs.filter(m => m.orden_id === o.id && !(m.tipo === 'pago' && m.anulado)), m => m.monto) - suma(imps.filter(i => i.grupo === `orden:${o.id}` && vigentes.has(i.pago_id)), i => i.monto)) * 100) / 100;
+  if (debe <= 0.009) return 0;
+  const suelto = movs.some(m => !m.anulado && !m.orden_id && !m.encargo_id && (m.tipo === 'pago' || (m.tipo === 'ajuste' && m.manual && m.monto < 0))
+    && -m.monto - suma(imps.filter(i => i.pago_id === m.id), i => i.monto) > 0.009);
+  return suelto || suma(movs, m => m.monto) < debe - 0.009 ? null : debe;
+}
+
 // ---------- API ----------
 export const store = {
   modo: 'demo',
@@ -1006,7 +1017,7 @@ export const store = {
     const anticipoPagado = -db.cc_movimientos.filter(m => m.orden_id === o.id && m.tipo === 'pago' && !m.anulado).reduce((s, m) => s + m.monto, 0);
     const detalle = Math.round(db.orden_items.filter(i => i.orden_id === o.id).reduce((s, i) => s + i.cantidad * i.precio_unitario, 0) * 100) / 100 || null;
     const precio = o.estado === 'sin_reparacion' ? detalle : o.tipo === 'armado' || o.estado === 'listo' ? detalle ?? o.presupuesto ?? null : o.presupuesto ?? detalle;
-    const saldoPendiente = o.estado === 'entregado' ? (o.forma_pago_entrega !== CC ? 0 : Math.max((o.total_cobrado ?? o.presupuesto ?? 0) - anticipoPagado, 0))
+    const saldoPendiente = o.estado === 'entregado' ? saldoEntregada(o)
       : precio == null ? null : Math.max(precio - anticipoPagado, 0);
     return clone({
       numero: o.numero, tipo: o.tipo, cliente: c?.nombres || (c?.nombre || '').split(' ')[0],

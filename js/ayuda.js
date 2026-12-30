@@ -16,7 +16,7 @@ export const AYUDA = [
 <p>Lo último que se agregó o cambió en GScom, de lo más nuevo a lo más viejo.</p>
 <h3>Diciembre 2026</h3>
 <ul>
-  <li><b>Saldo en el seguimiento del cliente:</b> si dejó un anticipo, el saldo pendiente ahora también tiene en cuenta el <b>Detalle final</b> de la orden, no solo el presupuesto (ver <a href="#/ayuda/service">Service técnico</a>).</li>
+  <li><b>Saldo en el seguimiento del cliente:</b> si dejó un anticipo, el saldo pendiente ahora también tiene en cuenta el <b>Detalle final</b> de la orden, no solo el presupuesto, y lo que quedó en cuenta corriente al entregar (ver <a href="#/ayuda/service">Service técnico</a>).</li>
   <li><b>Escanear con la cámara del celular:</b> en el celular o la tablet (Android con Chrome) aparece un botón 📷 en las cajas de código de <b>Vender</b>, <b>Productos</b>, <b>Carga rápida de stock</b>, el alta y la edición de un producto y <b>Escanear los códigos</b>. En Vender la cámara queda abierta para pasar varios productos seguidos (para sumar otra unidad del mismo, sacalo de cuadro y volvé a enfocarlo); en Carga rápida pide la cantidad ahí mismo. La primera vez hay que permitir el uso de la cámara.</li>
   <li><b>Saldo a favor y anticipos:</b> al vender o entregar un service, si el cliente tiene dinero dejado como anticipo de otros encargos o services en curso, ahora se avisa (ese dinero se usa al entregarlos y no se puede aplicar a otra compra). Por eso el saldo que ofrece Vender puede ser menor que el del Fichero, que cuenta todo.</li>
   <li><b>Elegir el domicilio del cliente al facturar:</b> al emitir aparece una lista con los domicilios que informa ARCA, el de la ficha y los que ya salieron en facturas anteriores a ese CUIT. Para una sucursal nueva, escribila en Domicilio: la próxima vez ya está en la lista.</li>
@@ -108,7 +108,7 @@ export const AYUDA = [
   <li><b>Entregado:</b> se cobra (o se deja en cuenta corriente) y se descuentan los anticipos.</li>
 </ol>
 <p>Cada cambio de estado se ve en el seguimiento del cliente. El mensaje que escribas al cambiarlo también lo ve.</p>
-<p>Si dejó un anticipo, ve cuánto pagó y el <b>saldo pendiente</b>. En un equipo nuevo, o cuando la orden está lista para retirar, sale del <b>Detalle final</b> (si está vacío, del presupuesto); en una reparación en curso, del presupuesto. Si no hay ningún precio cargado, no se muestra saldo.</p>
+<p>Si dejó un anticipo, ve cuánto pagó y el <b>saldo pendiente</b>. En un equipo nuevo, o cuando la orden está lista para retirar, sale del <b>Detalle final</b> (si está vacío, del presupuesto); en una reparación en curso, del presupuesto. Si no hay ningún precio cargado, no se muestra saldo. Una vez entregado, ve lo que quedó en cuenta corriente menos lo que fue pagando; si tiene pagos en el Fichero sin asignar a un concepto, se le pide que consulte en lugar de mostrar un monto.</p>
 <ul>
   <li>Una orden cargada por error se borra con <b>Eliminar</b>, dentro de la orden. Se borran su detalle, presupuestos e historial, y el link de seguimiento deja de funcionar; el cliente y su equipo quedan. No se puede si ya se entregó o si alguna vez tuvo anticipos, cobros o una entrega (aunque se hayan anulado), porque esos movimientos quedarían sin su orden.</li>
   <li>Una entrega se puede anular: la orden vuelve a "Listo para retirar", los repuestos vuelven al stock y se descuenta el cobro.</li>
