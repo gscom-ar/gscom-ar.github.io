@@ -41,7 +41,7 @@ function render(o) {
   if (o.anticipo_pagado > 0) {
     bloquePresu += `<div style="margin-top:1rem;padding-top:1rem;border-top:1px solid var(--line)">
       <div class="small muted">Pagaste a cuenta</div><div style="font-size:1.3rem;font-weight:700;color:var(--ok)">${money(o.anticipo_pagado)}</div>
-      ${o.saldo_pendiente > 0 ? `<div class="small muted" style="margin-top:.3rem">Saldo pendiente: <b>${money(o.saldo_pendiente)}</b></div>` : `<div class="small" style="margin-top:.3rem;color:var(--ok)">✓ No tenés saldo pendiente</div>`}
+      ${o.saldo_pendiente == null ? '<div class="small muted" style="margin-top:.3rem">Se descuenta del total al retirar</div>' : o.saldo_pendiente > 0 ? `<div class="small muted" style="margin-top:.3rem">Saldo pendiente: <b>${money(o.saldo_pendiente)}</b></div>` : `<div class="small" style="margin-top:.3rem;color:var(--ok)">✓ No tenés saldo pendiente</div>`}
     </div>`;
   }
 

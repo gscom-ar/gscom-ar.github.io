@@ -1004,8 +1004,10 @@ export const store = {
     const o = db.ordenes_servicio.find(x => x.token === tok); if (!o) return null;
     const c = byId('clientes', o.cliente_id), e = byId('equipos', o.equipo_id);
     const anticipoPagado = -db.cc_movimientos.filter(m => m.orden_id === o.id && m.tipo === 'pago' && !m.anulado).reduce((s, m) => s + m.monto, 0);
-    const saldoPendiente = o.estado === 'entregado' && o.forma_pago_entrega !== CC ? 0
-      : Math.max((o.total_cobrado ?? o.presupuesto ?? 0) - anticipoPagado, 0);
+    const detalle = Math.round(db.orden_items.filter(i => i.orden_id === o.id).reduce((s, i) => s + i.cantidad * i.precio_unitario, 0) * 100) / 100 || null;
+    const precio = o.estado === 'sin_reparacion' ? detalle : o.tipo === 'armado' || o.estado === 'listo' ? detalle ?? o.presupuesto ?? null : o.presupuesto ?? detalle;
+    const saldoPendiente = o.estado === 'entregado' ? (o.forma_pago_entrega !== CC ? 0 : Math.max((o.total_cobrado ?? o.presupuesto ?? 0) - anticipoPagado, 0))
+      : precio == null ? null : Math.max(precio - anticipoPagado, 0);
     return clone({
       numero: o.numero, tipo: o.tipo, cliente: c?.nombres || (c?.nombre || '').split(' ')[0],
       equipo: e ? [e.tipo, e.marca, e.modelo].filter(Boolean).join(' ') : '',
