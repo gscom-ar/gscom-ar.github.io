@@ -946,9 +946,13 @@ export const store = {
   },
   async aplicarAnticipoEncargo(encargoId, ventaId) {
     const e = byId('encargos', +encargoId); if (!e) return 0;
-    const anticipos = -db.cc_movimientos.filter(m => m.encargo_id === e.id && m.tipo === 'pago' && !m.anulado).reduce((s, m) => s + m.monto, 0);
+    let anticipos = -db.cc_movimientos.filter(m => m.encargo_id === e.id && m.tipo === 'pago' && !m.anulado).reduce((s, m) => s + m.monto, 0);
+    const etiqueta = e.tipo === 'reserva' ? 'Reserva N°' : 'Encargo N°';
+    // como mucho lo que la venta descontó (menos lo que ya usaron otros encargos): el resto queda a favor del cliente
+    const v = byId('ventas', +ventaId), usado = db.cc_movimientos.filter(m => m.venta_id === +ventaId && m.encargo_id && m.tipo !== 'pago').reduce((s, m) => s + m.monto, 0);
+    const tope = v ? Math.max((+v.descuento || 0) - usado, 0) : anticipos;
+    if (anticipos > tope + 0.009) { liberarSobrante(m => m.encargo_id === e.id, anticipos - tope, `Sobrante del anticipo de ${etiqueta} ${e.numero}`); anticipos = tope; save(); }
     if (anticipos > 0) {
-      const etiqueta = e.tipo === 'reserva' ? 'Reserva N°' : 'Encargo N°';
       insert('cc_movimientos', { cliente_id: e.cliente_id, fecha: now(), tipo: 'cargo', monto: anticipos, concepto: `${etiqueta} ${e.numero} (aplica anticipo)`, forma_pago: '', encargo_id: e.id, venta_id: +ventaId, anulado: false });
       save();
     }
@@ -984,8 +988,8 @@ export const store = {
     if (o.estado === 'entregado') throw new Error('La orden ya fue entregada');
     if (pagado != null && pagado < 0) throw new Error('El monto pagado no puede ser negativo');
     db.orden_items.filter(i => i.orden_id === o.id && i.producto_id).forEach(i => movStock(i.producto_id, -i.cantidad, 'service', { orden_id: o.id, nota: `Orden #${o.numero}` }));
-    const anticipos = -db.cc_movimientos.filter(m => m.orden_id === o.id && m.tipo === 'pago' && !m.anulado).reduce((s, m) => s + m.monto, 0);
-    const restante = Math.max(+total - anticipos, 0);
+    let anticipos = -db.cc_movimientos.filter(m => m.orden_id === o.id && m.tipo === 'pago' && !m.anulado).reduce((s, m) => s + m.monto, 0);
+    const sobra = anticipos - +total, restante = Math.max(+total - anticipos, 0);
     let recargo = 0;
     if (pagos?.length) {   // pago combinado o con recargo (igual que entregar_orden en la base)
       if (pagos.some(p => !p.forma_pago || p.forma_pago === CC || !(+p.monto > 0))) throw new Error('Cada medio de pago tiene que tener su forma (no cuenta corriente) y un monto mayor a 0');
@@ -998,6 +1002,7 @@ export const store = {
       else { forma_pago = pagos.map(p => p.forma_pago).join(' + '); pagos = pagos.map(partePago); }
     } else pagos = null;
     const pagadoAhora = forma_pago === CC ? 0 : Math.min(pagado == null ? restante : +pagado, restante);
+    if (sobra > 0.009) { liberarSobrante(m => m.orden_id === o.id, sobra, `Sobrante del anticipo de la orden #${o.numero}`); anticipos = +total; }
     if (anticipos > 0) insert('cc_movimientos', { cliente_id: o.cliente_id, fecha: now(), tipo: 'cargo', monto: anticipos, concepto: `Service orden #${o.numero} (aplica anticipo)`, forma_pago: '', orden_id: o.id, anulado: false });
     if (pagos) pagos.forEach(p => insert('caja_movimientos', { fecha: now(), tipo: 'ingreso', concepto: `Service orden #${o.numero}`, monto: p.monto, forma_pago: p.forma_pago, orden_id: o.id }));
     else if (pagadoAhora > 0) insert('caja_movimientos', { fecha: now(), tipo: 'ingreso', concepto: `Service orden #${o.numero}`, monto: pagadoAhora, forma_pago, orden_id: o.id });
@@ -1203,3 +1208,14 @@ function seed() {
 
 // Cargar datos al final (cuando todas las funciones ya están definidas)
 db = load();
+
+// (igual que liberar_sobrante_anticipo, SQL 78) separa lo que sobra de los anticipos, del pago más nuevo al más viejo
+function liberarSobrante(es, sobra, concepto) {
+  let resto = Math.round(sobra * 100) / 100;
+  const pagos = db.cc_movimientos.filter(m => m.tipo === 'pago' && !m.anulado && es(m)).sort((a, b) => String(b.fecha).localeCompare(String(a.fecha)) || b.id - a.id);
+  for (const a of pagos) {
+    if (resto <= 0) break;
+    if (-a.monto <= resto) { resto = Math.round((resto + a.monto) * 100) / 100; Object.assign(a, { orden_id: null, encargo_id: null, concepto, favor_de: null, favor_concepto: null }); }
+    else { a.monto = Math.round((a.monto + resto) * 100) / 100; insert('cc_movimientos', { cliente_id: a.cliente_id, fecha: a.fecha, tipo: 'pago', monto: -resto, concepto, forma_pago: a.forma_pago, orden_id: null, anulado: false }); resto = 0; }
+  }
+}

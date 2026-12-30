@@ -16,6 +16,7 @@ export const AYUDA = [
 <p>Lo último que se agregó o cambió en GScom, de lo más nuevo a lo más viejo.</p>
 <h3>Diciembre 2026</h3>
 <ul>
+  <li><b>Anticipo mayor que el total:</b> al entregar un service o un encargo, lo que el cliente dejó de más queda como saldo a favor en su cuenta (antes se perdía la diferencia).</li>
   <li><b>Usar saldo a favor en una orden:</b> si el cliente dejó un pago a cuenta antes de cargar la reparación o el equipo nuevo, en <b>Anticipos</b> de la orden aparece <b>Usar saldo a favor</b>, para pasarle todo o una parte (ver <a href="#/ayuda/fichero">Fichero</a>).</li>
   <li><b>Fichero, de qué es el saldo a favor:</b> si es el anticipo de un service o de un encargo sin entregar, se aclara debajo del saldo; en un service, también cuánto falta cobrar (ver <a href="#/ayuda/fichero">Fichero</a>).</li>
   <li><b>Saldo en el seguimiento del cliente:</b> si dejó un anticipo, el saldo pendiente ahora también tiene en cuenta el <b>Detalle final</b> de la orden, no solo el presupuesto, y lo que quedó en cuenta corriente al entregar (ver <a href="#/ayuda/service">Service técnico</a>).</li>

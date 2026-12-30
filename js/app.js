@@ -2467,7 +2467,8 @@ async function detalleOrden(id) {
       $('#paga', m.el).disabled = !aCobrar || !!comb;
       const fe = $('#favor-ent', m.el); if (fe && document.activeElement !== fe) fe.value = favor || '';
       pintarComb();
-      $('#saldo-restante', m.el).innerHTML = !saldo ? '<span class="muted">Nada más que cobrar.</span>'
+      $('#saldo-restante', m.el).innerHTML = anticipadoTotal > tot + 0.009 ? `Nada más que cobrar. Dejó ${money(anticipadoTotal - tot)} de más: <b>le quedan a favor en su cuenta</b> (Fichero).`
+        : !saldo ? '<span class="muted">Nada más que cobrar.</span>'
         : !aCobrar ? `<span class="muted">Queda cubierto con el saldo a favor del cliente: no hay nada para cobrar ahora.</span>`
         : +$('#paga', m.el).value > aCobrar + 0.009 ? `<span style="color:var(--bad)">No puede pagar más que lo que hay que cobrar (${money(aCobrar)}).${recargo || (comb || plan) ? ' Cargá cada monto <b>sin</b> el recargo de la tarjeta: se suma aparte.' : ''}</span>`
         : queda > 0.009 ? `Paga ${money(paga)} ahora${paga ? ` (${textoFormas().toLowerCase()})` : ''} y <b>quedan ${money(queda)} como deuda en su cuenta corriente</b> (Fichero).`
