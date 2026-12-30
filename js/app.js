@@ -2028,9 +2028,10 @@ async function detalleOrden(id) {
         <div class="field"><label>Notas internas (el cliente no las ve)</label><textarea class="input" id="notas">${esc(o.notas_internas)}</textarea></div>
         <button class="btn" id="guardar-diag">Guardar</button></div>
       <div class="card card-pad"><h2>Anticipos (pago a cuenta) ${cerrada ? '' : '<button class="btn sm" id="add-anticipo">+ Registrar anticipo</button>'}</h2>
-        ${anticipos.length ? `<table class="tbl small" style="margin-bottom:.6rem"><tbody>${anticipos.map(a => `<tr><td>${fdatetime(a.fecha)}</td><td>${esc(a.forma_pago)}</td>
+        <div id="favor-orden" class="small" style="margin-bottom:.7rem" hidden></div>
+        ${anticipos.length ? `<table class="tbl small" style="margin-bottom:.6rem"><tbody>${anticipos.map(a => `<tr><td>${fdatetime(a.fecha)}</td><td>${esc(a.forma_pago)}${a.favor_de ? ' <span class="muted">· de su saldo a favor</span>' : ''}</td>
           <td class="num">${money(-a.monto)}</td><td class="right nowrap"><button class="btn sm" data-rec-ant="${a.id}" title="Imprimir el recibo de este pago">Recibo</button>
-          ${a.anulado ? '<span class="pill red">Anulado</span>' : cerrada ? '' : `<button class="x" data-anular-ant="${a.id}" title="Anular">×</button>`}</td></tr>`).join('')}</tbody></table>`
+          ${a.anulado ? '<span class="pill red">Anulado</span>' : cerrada ? '' : `<button class="x" data-anular-ant="${a.id}" title="${a.favor_de ? 'Devolver al saldo a favor' : 'Anular'}">×</button>`}</td></tr>`).join('')}</tbody></table>`
           : '<p class="small muted" style="margin-bottom:.6rem">Sin anticipos registrados.</p>'}
         <div class="small muted">Anticipado: <b>${money(anticipadoTotal)}</b> · el saldo se ve en el Detalle final</div>
         <p class="small muted" style="margin-top:.3rem">Se descuenta solo al entregar y cobrar el equipo. Impacta caja al momento y el saldo del cliente en el Fichero.</p></div>
@@ -2095,9 +2096,23 @@ async function detalleOrden(id) {
   if (addAnt) addAnt.onclick = () => anticipoModal(o, () => render());
   $$('[data-rec-ant]').forEach(b => b.onclick = () => run(() => imprimirReciboAnticipo(id, +b.dataset.recAnt)));
   $$('[data-anular-ant]').forEach(b => b.onclick = () => run(async () => {
+    const ant = anticipos.find(a => a.id === +b.dataset.anularAnt);
+    if (ant?.favor_de) {   // salió de un saldo a favor: se devuelve ahí, sin mover la caja
+      if (!confirm(`¿Devolver ${money(-ant.monto)} al saldo a favor del cliente? Deja de contar para esta orden. La caja no cambia.`)) return;
+      await store.devolverASaldoFavor(ant.id); toast('Volvió al saldo a favor del cliente'); return render();
+    }
     if (!confirm('¿Anular este anticipo? Se descuenta de caja y del saldo del cliente.')) return;
     await store.anularCobroCuenta(+b.dataset.anularAnt); toast('Anticipo anulado'); render();
   }));
+
+  // Saldo a favor sin vincular (ej: un pago a cuenta anterior a la orden): se puede pasar a esta orden, todo o una parte
+  if (addAnt) (async () => {
+    const f = await saldoFavorLibre(o.cliente.id, { excluir: [`orden:${o.id}`] }).catch(() => null), caja = $('#favor-orden');
+    if (!f || !(f.usable > 0.009) || !caja?.isConnected || parseHash().id !== String(id)) return;
+    caja.hidden = false;
+    caja.innerHTML = `<button class="btn sm ok" id="usar-favor">Usar saldo a favor</button> <span class="muted">Tiene <b>${money(f.usable)}</b> a favor sin vincular. Si es lo que ya pagó por este trabajo, usalo acá: como anticipo nuevo entraría otra vez a la caja.</span>`;
+    $('#usar-favor').onclick = () => usarFavorModal(o, f, () => { const t = totalItems(), p = o.estado === 'sin_reparacion' ? t : esArmado || o.estado === 'listo' ? t || o.presupuesto : o.presupuesto ?? t; return p ? Math.max(Math.round((p - anticipadoTotal) * 100) / 100, 0) : null; }, () => render());
+  })();
 
   const cambiar = $('#cambiar');
   if (cambiar) cambiar.onclick = () => run(async () => {
@@ -3706,11 +3721,15 @@ const esAnticipoPendiente = g => (g.encargo_id || g.orden_id) && g.pendiente < -
 //   excluir: claves de los grupos que se están entregando justo ahora ('orden:12', 'encargo:5'): su anticipo no cuenta como "otro".
 async function saldoFavorLibre(clienteId, { excluir = [] } = {}) {
   const [movs, imps] = await Promise.all([store.ccMovimientos(clienteId), store.ccImputaciones(clienteId).catch(() => [])]);
-  const { libre, grupos } = deudaPorConcepto(movs, imps);
+  const { libre, grupos, aplicaciones } = deudaPorConcepto(movs, imps);
   const aparte = movs.filter(m => m.tipo === 'ajuste' && m.manual && m.imputa_deuda === false).reduce((s, m) => s - m.monto, 0);
   const anticipos = grupos.filter(g => esAnticipoPendiente(g) && !excluir.includes(g.clave)).reduce((s, g) => s - g.pendiente, 0);
   const r2 = n => Math.round(n * 100) / 100;
-  return { libre: r2(libre), aparte: r2(aparte), anticipos: r2(anticipos) };
+  // pagos con plata sin usar, del más viejo al más nuevo: es lo que se puede pasar a una orden sin entregar (un saldo cargado a mano no es un pago)
+  const pagos = movs.filter(m => m.tipo === 'pago' && !m.anulado && !m.orden_id)
+    .map(m => ({ id: m.id, fecha: m.fecha, monto: -m.monto, resto: r2((aplicaciones[m.id] || []).filter(a => !a.grupo).reduce((s, a) => s + a.monto, 0)) }))
+    .filter(p => p.resto > 0.009).sort((a, b) => String(a.fecha).localeCompare(String(b.fecha)) || a.id - b.id);
+  return { libre: r2(libre), aparte: r2(aparte), anticipos: r2(anticipos), pagos, usable: r2(Math.min(libre, pagos.reduce((s, p) => s + p.resto, 0))) };
 }
 // Texto del aviso de anticipos en curso (Vender y entrega de service)
 const avisoAnticipos = monto => `Tiene además ${money(monto)} de anticipos de encargos o services en curso: se usan al entregarlos, no se pueden aplicar acá.`;
@@ -4006,6 +4025,40 @@ async function imprimirReciboAnticipo(ordenId, ccId) {
       ${referencia ? (referencia[1] - aCuenta >= 0 ? fila('<b>Resta pagar</b>', `<b>${money(referencia[1] - aCuenta)}</b>`) : fila('<b>Saldo a favor</b>', `<b>${money(aCuenta - referencia[1])}</b>`)) : ''}
     </table>${pago.anulado ? '<div class="c big">*** ANULADO ***</div>' : ''}<hr>
     <div class="c">Se descuenta del total al retirar el equipo.<br>Documento no válido como factura.</div></div>`, PAGINA_TICKET);
+}
+
+// Pasa saldo a favor sin vincular a una orden sin entregar: los pagos que ya entraron quedan como anticipo de la orden (la caja no cambia)
+function usarFavorModal(o, favor, faltaDe, onDone) {
+  const falta = faltaDe();   // null: todavía no hay precio cargado
+  if (falta === 0) return toast('Lo que ya pagó cubre todo el trabajo: no hace falta usar el saldo a favor', true);
+  const tope = falta == null ? favor.usable : Math.min(favor.usable, falta);
+  const m = modal(`Usar saldo a favor — orden #${o.numero}`, `
+    <dl class="kv" style="margin-bottom:.8rem"><dt>A favor sin vincular</dt><dd><b>${money(favor.usable)}</b></dd>
+      <dt>Falta pagar de la orden</dt><dd>${falta == null ? '<span class="muted">sin precio cargado</span>' : `<b>${money(falta)}</b>`}</dd></dl>
+    <div class="field"><label>¿Cuánto usar en esta orden?</label>
+      <div style="display:flex;gap:.4rem;align-items:center"><input class="input" type="number" step="any" min="0" max="${tope}" id="monto" value="${tope}" style="max-width:180px;text-align:right"><button class="btn sm" id="todo" type="button">${tope < favor.usable - 0.009 ? 'Todo lo que falta' : 'Todo'}</button></div>
+      <div class="small muted" style="margin-top:.35rem" id="queda"></div></div>
+    <p class="small muted">Queda como anticipo de esta orden y el cliente lo ve en el seguimiento. No entra plata a la caja: ya entró cuando la dejó.${favor.libre > favor.usable + 0.009 ? ` Además tiene ${money(favor.libre - favor.usable)} a favor que no es un pago (cargado a mano o de una anulación): eso se aplica al entregar.` : ''}</p>`,
+    `<button class="btn" data-close>Cancelar</button><button class="btn ok" id="ok">Usar en esta orden</button>`);
+  const inp = $('#monto', m.el), monto = () => Math.round((+inp.value || 0) * 100) / 100;
+  const pintar = () => {
+    const x = monto(), mal = !(x > 0) || x > tope + 0.009;
+    $('#ok', m.el).disabled = mal;
+    $('#queda', m.el).innerHTML = x > tope + 0.009 ? `<span style="color:var(--bad)">Como mucho ${money(tope)}${falta != null && falta < favor.usable ? ': es lo que falta pagar' : ''}.</span>`
+      : `Le quedan ${money(favor.usable - x)} a favor${falta == null ? '' : ` y faltan ${money(falta - x)} de la orden`}.`;
+  };
+  inp.oninput = pintar; $('#todo', m.el).onclick = () => { inp.value = tope; pintar(); }; pintar();
+  $('#ok', m.el).onclick = () => run(async () => {
+    let resto = monto(); const partes = [];
+    if (!(resto > 0) || resto > tope + 0.009) return;
+    for (const p of favor.pagos) {   // primero el pago más viejo
+      const usar = Math.round(Math.min(p.resto, resto) * 100) / 100; if (usar <= 0) break;
+      partes.push({ pago_id: p.id, monto_actual: p.monto, usar }); resto = Math.round((resto - usar) * 100) / 100;
+    }
+    const usado = monto();
+    await store.usarSaldoFavorEnOrden(o.id, partes);
+    m.close(); toast(`${money(usado)} del saldo a favor quedaron como anticipo de la orden`); onDone();
+  });
 }
 
 function anticipoModal(o, onDone) {

@@ -878,6 +878,31 @@ export const store = {
     save();
   },
   async anticiposOrden(ordenId) { return clone(db.cc_movimientos.filter(m => m.orden_id === +ordenId && m.tipo === 'pago')); },
+  // (igual que 77_usar_saldo_a_favor_en_orden.sql)
+  async usarSaldoFavorEnOrden(ordenId, partes) {
+    const o = byId('ordenes_servicio', ordenId); if (!o) throw new Error('Orden no encontrada');
+    if (o.estado === 'entregado') throw new Error('La orden ya fue entregada');
+    const concepto = `Anticipo orden #${o.numero} (saldo a favor)`;
+    for (const p of partes) {
+      const m = byId('cc_movimientos', p.pago_id);
+      if (!m || m.cliente_id !== o.cliente_id || m.tipo !== 'pago' || m.anulado || m.orden_id || Math.abs(-m.monto - p.monto_actual) > 0.009) throw new Error('El saldo a favor cambió mientras tanto: recargá la página y fijate cuánto queda');
+      if (p.usar >= -m.monto - 0.009) Object.assign(m, { orden_id: o.id, encargo_id: null, favor_de: m.id, favor_concepto: m.concepto, concepto });
+      else {
+        m.monto = Math.round((m.monto + p.usar) * 100) / 100;
+        insert('cc_movimientos', { cliente_id: m.cliente_id, fecha: m.fecha, tipo: 'pago', monto: -p.usar, concepto, forma_pago: m.forma_pago, orden_id: o.id, anulado: false, favor_de: m.id, favor_concepto: m.concepto });
+      }
+    }
+    save();
+  },
+  async devolverASaldoFavor(ccId) {
+    const m = byId('cc_movimientos', ccId);
+    if (!m?.favor_de || !m.orden_id || m.anulado) throw new Error('Este pago no salió de un saldo a favor');
+    if (byId('ordenes_servicio', m.orden_id)?.estado === 'entregado') throw new Error('Esa orden ya fue entregada: anulá la entrega primero');
+    const orig = m.favor_de !== m.id && byId('cc_movimientos', m.favor_de);
+    if (orig && !orig.anulado && !orig.orden_id) { orig.monto = Math.round((orig.monto + m.monto) * 100) / 100; db.cc_movimientos.splice(db.cc_movimientos.indexOf(m), 1); }
+    else Object.assign(m, { orden_id: null, concepto: m.favor_concepto || 'Pago a cuenta', favor_de: null, favor_concepto: null });
+    save();
+  },
   // Presupuestos del armador guardados tal cual se generaron (la más nueva primero)
   async presupuestosOrden(ordenId) {
     return clone((db.orden_presupuestos || []).filter(p => p.orden_id === +ordenId).sort((a, b) => b.version - a.version));

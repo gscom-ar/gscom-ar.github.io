@@ -33,6 +33,12 @@ async function rpcConClave(fn, datos, clave) {
   return check(r.error?.code === 'PGRST202' ? await sb.rpc(fn, datos) : r);
 }
 
+async function rpcSql77(fn, datos) {
+  const r = await sb.rpc(fn, datos);
+  if (r.error?.code === 'PGRST202') throw new Error('Falta ejecutar el SQL 77 en Supabase para usar el saldo a favor en una orden');
+  return check(r);
+}
+
 // Supabase entrega como máximo 1000 filas por consulta: esto las pide en tandas
 // hasta traer todas (o hasta 'max'). 'armar' devuelve la consulta ya ordenada.
 async function todas(armar, max = Infinity, tanda = 1000) {
@@ -477,6 +483,9 @@ export const store = {
   async anticiposOrden(ordenId) {
     return q(sb.from('cc_movimientos').select('*').eq('orden_id', ordenId).eq('tipo', 'pago').order('fecha'));
   },
+  // Saldo a favor (pagos sin vincular) que pasa a ser anticipo de una orden, y su vuelta atrás. No mueven la caja (SQL 77)
+  async usarSaldoFavorEnOrden(ordenId, partes) { await rpcSql77('usar_saldo_favor_en_orden', { p_orden_id: ordenId, p_partes: partes }); },
+  async devolverASaldoFavor(ccId) { await rpcSql77('devolver_a_saldo_favor', { p_cc_id: ccId }); },
   // Presupuestos del armador guardados tal cual se generaron (la más nueva primero)
   async presupuestosOrden(ordenId) {
     return q(sb.from('orden_presupuestos').select('*').eq('orden_id', ordenId).order('version', { ascending: false }));

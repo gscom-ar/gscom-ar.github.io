@@ -16,6 +16,7 @@ export const AYUDA = [
 <p>Lo último que se agregó o cambió en GScom, de lo más nuevo a lo más viejo.</p>
 <h3>Diciembre 2026</h3>
 <ul>
+  <li><b>Usar saldo a favor en una orden:</b> si el cliente dejó un pago a cuenta antes de cargar la reparación o el equipo nuevo, en <b>Anticipos</b> de la orden aparece <b>Usar saldo a favor</b>, para pasarle todo o una parte (ver <a href="#/ayuda/fichero">Fichero</a>).</li>
   <li><b>Fichero, de qué es el saldo a favor:</b> si es el anticipo de un service o de un encargo sin entregar, se aclara debajo del saldo; en un service, también cuánto falta cobrar (ver <a href="#/ayuda/fichero">Fichero</a>).</li>
   <li><b>Saldo en el seguimiento del cliente:</b> si dejó un anticipo, el saldo pendiente ahora también tiene en cuenta el <b>Detalle final</b> de la orden, no solo el presupuesto, y lo que quedó en cuenta corriente al entregar (ver <a href="#/ayuda/service">Service técnico</a>).</li>
   <li><b>Escanear con la cámara del celular:</b> en el celular o la tablet (Android con Chrome) aparece un botón 📷 en las cajas de código de <b>Vender</b>, <b>Productos</b>, <b>Carga rápida de stock</b>, el alta y la edición de un producto y <b>Escanear los códigos</b>. En Vender la cámara queda abierta para pasar varios productos seguidos (para sumar otra unidad del mismo, sacalo de cuadro y volvé a enfocarlo); en Carga rápida pide la cantidad ahí mismo. La primera vez hay que permitir el uso de la cámara.</li>
@@ -166,8 +167,8 @@ export const AYUDA = [
 <ul>
   <li>Se registra con <b>Cobrar</b> en la cuenta del cliente: entra a la caja y, si no debe nada, queda como saldo a favor, sin vincular a nada.</li>
   <li><b>Si es una venta:</b> en Vender, al elegir el cliente, aparece <b>Saldo a favor del cliente</b>. Se escribe cuánto usar, o <b>Todo</b>.</li>
-  <li><b>Si es una reparación o un equipo nuevo:</b> se aplica al final, en <b>Entregar y cobrar</b>, donde aparece lo mismo.</li>
-  <li>Arranca en 0: si no se completa, se cobra el total y el saldo a favor sigue en la cuenta.</li>
+  <li><b>Si es una reparación o un equipo nuevo:</b> en <b>Anticipos</b> de la orden aparece <b>Usar saldo a favor</b>. Se elige cuánto (todo o una parte) y queda como anticipo: el cliente lo ve en el seguimiento y la caja no cambia. Con la <b>×</b> vuelve al saldo a favor. Si no se usó antes, también se ofrece en <b>Entregar y cobrar</b>.</li>
+  <li>Al vender o entregar, arranca en 0: si no se completa, se cobra el total y el saldo a favor sigue en la cuenta.</li>
   <li>No hay que cargarlo de nuevo como anticipo de la orden: entraría dos veces a la caja.</li>
 </ul>`,
   },
