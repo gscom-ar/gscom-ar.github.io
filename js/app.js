@@ -45,7 +45,8 @@ const primerNombre = c => (c?.nombres || '').split(' ')[0] || c?.apellido || (c?
 const respuestaPresu = o => o.estado !== 'presupuesto' || o.presupuesto_aprobado == null ? ''
   : o.presupuesto_aprobado ? ' <span class="pill green">✓ Aceptado</span>' : ' <span class="pill red">✗ Rechazado</span>';
 // Códigos de barras: sin distinguir mayúsculas (algunos lectores devuelven "AHRX93708" en vez de "ahrx93708")
-const mismoCodigo = (a, b) => !!a && !!b && String(a).trim().toLowerCase() === String(b).trim().toLowerCase();
+const sinCeroUPC = c => String(c).trim().toLowerCase().replace(/^0(?=\d{12}$)/, '');
+const mismoCodigo = (a, b) => !!a && !!b && sinCeroUPC(a) === sinCeroUPC(b);
 
 // Stock bajo = hay que reponer: solo productos con un mínimo definido (> 0) y stock en el mínimo o por debajo.
 // Los de mínimo 0 no se reponen automáticamente (se ven con el filtro "Sin stock").
@@ -562,7 +563,7 @@ ROUTES.vender = async ({ q }) => {
         <input class="input scan-input" id="scan" placeholder="Escaneá el código de barras o buscá por nombre…" autocomplete="off">
         <div class="suggest" id="sug" hidden></div>
       </div>
-      <p class="small muted" style="margin:.5rem 0 .3rem">Con lector USB: apuntá al código y se agrega solo. Para elegir de la lista: ↓ y Enter, o un clic.</p>
+      <p class="small muted" style="margin:.5rem 0 .3rem">${hayCamaraLectora() ? 'Tocá 📷 para escanear con la cámara, o escribí el nombre y elegí de la lista.' : 'Con lector USB: apuntá al código y se agrega solo. Para elegir de la lista: ↓ y Enter, o un clic.'}</p>
       <div id="cart"></div>
     </div>
     <div class="card card-pad">
@@ -728,6 +729,11 @@ ROUTES.vender = async ({ q }) => {
     if (e.key === 'Escape') sug.hidden = true;
   };
   scan.onblur = () => setTimeout(() => sug.hidden = true, 150);
+  botonCamara(scan, { titulo: 'Escaneá los productos', continuo: true, alLeer: codigo => {
+    const p = productos.find(x => tieneCodigo(x, codigo));
+    if (p) { add(p); return { texto: `✓ ${p.nombre} · ${cart.items.find(i => i.producto_id === p.id).cantidad} en la venta` }; }
+    scan.value = codigo; scan.oninput(); noEstaCargado();   // no está: se abre el formulario y la cámara se cierra
+  } });
 
   const listaDe = i => i.precio_lista != null ? +i.precio_lista : i.producto_id ? (+productos.find(p => p.id === i.producto_id)?.precio_venta || null) : null;
   function paintCart() {
@@ -1085,6 +1091,7 @@ ROUTES.productos = async ({ q }) => {
   $('#etiquetas').onclick = () => etiquetasModal([...prodSel]);
   $('#esc-codigos').onclick = () => asignarCodigosModal(productos.filter(p => !p.es_servicio && p.activo !== false && p.codigo_interno).sort((a, b) => b.id - a.id), n => { if (n) render(); });
   $('#pedido').onclick = () => armarPedido(prodSel.size ? [...prodSel] : lista().filter(faltaStock).map(p => p.id), productos);
+  botonCamara($('#buscar'), { titulo: 'Buscar un producto', enter: false });
   paint();
   $('#buscar').focus();
 };
@@ -1311,6 +1318,7 @@ async function productoModal(id, opts = {}) {
     `${id ? '<button class="btn danger" id="del" style="margin-right:auto">Eliminar</button><button class="btn" id="etq">Imprimir etiqueta</button>' : ''}<button class="btn" data-close>Cancelar</button><button class="btn primary" id="ok">Guardar</button>`);
 
   if (id) controlFoto(m.el, id, v.foto_url);
+  botonCamara($('[name=codigo_barras]', m.el), { titulo: 'Código de barras del producto', enter: false });
   const del = $('#del', m.el);
   if (del) del.onclick = () => run(async () => {
     if (!confirm(`¿Eliminar "${v.nombre}"?\n\nSi ya se vendió, compró o usó en un service, se da de baja (deja de aparecer, pero el historial se conserva) y su código de barras queda libre.`)) return;
@@ -1648,6 +1656,11 @@ ROUTES.inventario = async () => {
       inp.onchange = () => guardar(inp);
     });
   }
+  async function contar(id, cant) {
+    await store.contarStock(id, cant);
+    const p = productos.find(x => x.id === id); p.stock = cant; p.ultimo_conteo = new Date().toISOString();
+    return p;
+  }
   // Guarda si hay un número cargado; devuelve una promesa (para encadenar el salto al siguiente)
   const guardando = new Set();
   function guardar(inp) {
@@ -1657,8 +1670,7 @@ ROUTES.inventario = async () => {
     if (!(cant >= 0)) { toast('Cargá una cantidad válida', true); return Promise.resolve(); }
     guardando.add(id);
     return run(async () => {
-      await store.contarStock(id, cant);
-      const p = productos.find(x => x.id === id); p.stock = cant; p.ultimo_conteo = new Date().toISOString();
+      const p = await contar(id, cant);
       const tr = inp.closest('tr');
       tr.querySelector('[data-stock]').textContent = cant; tr.querySelector('[data-marca]').innerHTML = marca(p);
       inp.value = ''; inp.placeholder = cant; tr.style.background = 'var(--ok-soft)';
@@ -1672,7 +1684,7 @@ ROUTES.inventario = async () => {
     if (e.key !== 'Enter') return;
     e.preventDefault(); clearTimeout(t);
     const q = scan.value.trim(); if (!q) return;
-    const p = productos.find(x => mismoCodigo(x.codigo_barras, q));
+    const p = productos.find(x => tieneCodigo(x, q));
     if (!p) { texto = q; pintar(); const primero = $('[data-cant]'); if (primero) { primero.focus(); } else toast('No se encontró ese código', true); return; }
     // producto escaneado: mostrarlo aunque esté fuera del filtro, e ir a su cantidad
     texto = q; if (!lista().includes(p)) { cat = ''; prov = ''; estado = 'todos'; $('#cat').value = ''; $('#prov').value = ''; }
@@ -1682,6 +1694,17 @@ ROUTES.inventario = async () => {
   $('#cat').onchange = e => { cat = e.target.value; mostrar = 150; pintar(); };
   $('#prov').onchange = e => { prov = e.target.value; mostrar = 150; pintar(); };
   $('#mas').onclick = () => { mostrar += 150; pintar(); };
+  // con la cámara: se escanea, se anota la cantidad ahí mismo y se sigue con el próximo
+  botonCamara(scan, { titulo: 'Contar stock', continuo: true, alLeer: async (codigo, ui) => {
+    const p = productos.find(x => tieneCodigo(x, codigo));
+    if (!p) return { texto: `No se encontró el código ${codigo}`, error: true };
+    const v = await ui.pedirCantidad({ titulo: p.nombre, detalle: `En sistema: ${p.stock}${contado(p) ? ' · ya contado' : ''}` });
+    if (v === null) return { texto: `${p.nombre}: sin cambios` };
+    const cant = +v.replace(',', '.');
+    if (!(cant >= 0)) return { texto: 'Cargá una cantidad válida', error: true };
+    await contar(p.id, cant); pintar();
+    return { texto: `✓ ${p.nombre}: ${cant}` };
+  } });
   pintar();
   scan.focus();
 };
@@ -4437,6 +4460,32 @@ function buscarProductoModal(productos, cats, alElegir) {
 // =====================================================================
 const tieneCodigo = (p, t) => mismoCodigo(p.codigo_barras, t) || (p.codigos_extra || []).some(c => mismoCodigo(c, t));
 
+// Botón 📷 dentro de una caja de código: solo en celular o tablet cuyo navegador sabe leer códigos (Chrome en Android).
+// Sin alLeer, lo leído entra como con el lector USB: se escribe en la caja y, si enter, se "aprieta" Enter.
+const hayCamaraLectora = () => 'BarcodeDetector' in window && !!navigator.mediaDevices?.getUserMedia && matchMedia('(pointer: coarse)').matches;
+function botonCamara(inp, { titulo, continuo = false, enter = true, alLeer } = {}) {
+  if (!inp || !hayCamaraLectora()) return;
+  const caja = document.createElement('div'), b = document.createElement('button');
+  caja.className = 'con-camara';
+  b.type = 'button'; b.className = 'btn-camara'; b.textContent = '📷';
+  b.title = 'Escanear con la cámara'; b.setAttribute('aria-label', b.title);
+  inp.replaceWith(caja); caja.append(inp, b);
+  const escribir = codigo => {
+    inp.value = codigo;
+    inp.dispatchEvent(new Event('input', { bubbles: true }));
+    if (enter) inp.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+  };
+  b.onclick = async () => {
+    const teclado = inp.inputMode;
+    inp.inputMode = 'none'; inp.blur();   // que no salte el teclado detrás de la cámara
+    try {
+      const { abrirCamara } = await modulo('./camara.js');
+      await abrirCamara({ titulo, continuo, alLeer: alLeer || escribir });
+    } catch { toast('No se pudo abrir la cámara. Revisá la conexión y probá de nuevo.', true); }
+    inp.inputMode = teclado;
+  };
+}
+
 // De a uno: se muestra el producto y se escanea la caja (o se saltea)
 function asignarCodigosModal(lista, alTerminar = () => {}) {
   if (!lista.length) return toast('No hay productos sin código de barras');
@@ -4453,6 +4502,7 @@ function asignarCodigosModal(lista, alTerminar = () => {}) {
       <div class="small muted" style="margin:.2rem 0 .8rem">${esc(p.marca || '')}${p.marca ? ' · ' : ''}código interno <span class="mono">${esc(p.codigo_barras || '—')}</span> (se sigue leyendo)</div>
       <input class="input scan-input" id="ac-cod" placeholder="Código de barras de fábrica" autocomplete="off" inputmode="numeric">`;
     const inp = $('#ac-cod', m.el);
+    botonCamara(inp, { titulo: p.nombre });
     setTimeout(() => inp.focus(), 50);
     inp.onkeydown = e => {
       if (e.key !== 'Enter') return;
@@ -4494,6 +4544,7 @@ function productoNuevoModal({ texto, esCodigo, productos, cats, alElegir, alVari
       <span>Venderlo como <b>Varios</b> <span class="muted">— solo para esta venta: no se carga al catálogo ni lleva stock</span></span></label>`,
     '<button class="btn" data-close>Cancelar</button><button class="btn primary" id="pn-ok">Cargar y agregar a la venta</button>');
 
+  botonCamara($('[name=codigo]', m.el), { titulo: 'Código del producto', enter: false });
   $$('[data-sug]', m.el).forEach(b => b.onclick = () => { m.close(); alElegir(sugeridos[+b.dataset.sug]); });
   const cerrado = new MutationObserver(() => { if (!document.body.contains(m.el)) { cerrado.disconnect(); alCerrar(); } });
   cerrado.observe(document.body, { childList: true });

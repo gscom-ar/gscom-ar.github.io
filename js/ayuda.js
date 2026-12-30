@@ -6,7 +6,7 @@
 // la pena avisarlo, una línea en "Novedades" (arriba de todo, la más nueva primero).
 // =====================================================================
 
-export const AYUDA_ACTUALIZADA = '2026-12-23';
+export const AYUDA_ACTUALIZADA = '2026-12-30';
 
 export const AYUDA = [
   // ------------------------------------------------------------------ General
@@ -16,6 +16,7 @@ export const AYUDA = [
 <p>Lo último que se agregó o cambió en GScom, de lo más nuevo a lo más viejo.</p>
 <h3>Diciembre 2026</h3>
 <ul>
+  <li><b>Escanear con la cámara del celular:</b> en el celular o la tablet (Android con Chrome) aparece un botón 📷 en las cajas de código de <b>Vender</b>, <b>Productos</b>, <b>Carga rápida de stock</b>, el alta y la edición de un producto y <b>Escanear los códigos</b>. En Vender la cámara queda abierta para pasar varios productos seguidos (para sumar otra unidad del mismo, sacalo de cuadro y volvé a enfocarlo); en Carga rápida pide la cantidad ahí mismo. La primera vez hay que permitir el uso de la cámara.</li>
   <li><b>Saldo a favor y anticipos:</b> al vender o entregar un service, si el cliente tiene dinero dejado como anticipo de otros encargos o services en curso, ahora se avisa (ese dinero se usa al entregarlos y no se puede aplicar a otra compra). Por eso el saldo que ofrece Vender puede ser menor que el del Fichero, que cuenta todo.</li>
   <li><b>Elegir el domicilio del cliente al facturar:</b> al emitir aparece una lista con los domicilios que informa ARCA, el de la ficha y los que ya salieron en facturas anteriores a ese CUIT. Para una sucursal nueva, escribila en Domicilio: la próxima vez ya está en la lista.</li>
   <li><b>Mantenimiento → Exportar backup:</b> sección nueva en el menú. Baja a tu computadora una copia de todo GScom en un ZIP (ver <a href="#/ayuda/mantenimiento">Mantenimiento</a>).</li>
