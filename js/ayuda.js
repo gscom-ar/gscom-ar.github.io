@@ -16,6 +16,7 @@ export const AYUDA = [
 <p>Lo último que se agregó o cambió en GScom, de lo más nuevo a lo más viejo.</p>
 <h3>Diciembre 2026</h3>
 <ul>
+  <li><b>Fichero, de qué es el saldo a favor:</b> si es el anticipo de un service o de un encargo sin entregar, se aclara debajo del saldo; en un service, también cuánto falta cobrar (ver <a href="#/ayuda/fichero">Fichero</a>).</li>
   <li><b>Saldo en el seguimiento del cliente:</b> si dejó un anticipo, el saldo pendiente ahora también tiene en cuenta el <b>Detalle final</b> de la orden, no solo el presupuesto, y lo que quedó en cuenta corriente al entregar (ver <a href="#/ayuda/service">Service técnico</a>).</li>
   <li><b>Escanear con la cámara del celular:</b> en el celular o la tablet (Android con Chrome) aparece un botón 📷 en las cajas de código de <b>Vender</b>, <b>Productos</b>, <b>Carga rápida de stock</b>, el alta y la edición de un producto y <b>Escanear los códigos</b>. En Vender la cámara queda abierta para pasar varios productos seguidos (para sumar otra unidad del mismo, sacalo de cuadro y volvé a enfocarlo); en Carga rápida pide la cantidad ahí mismo. La primera vez hay que permitir el uso de la cámara.</li>
   <li><b>Saldo a favor y anticipos:</b> al vender o entregar un service, si el cliente tiene dinero dejado como anticipo de otros encargos o services en curso, ahora se avisa (ese dinero se usa al entregarlos y no se puede aplicar a otra compra). Por eso el saldo que ofrece Vender puede ser menor que el del Fichero, que cuenta todo.</li>
@@ -160,7 +161,15 @@ export const AYUDA = [
   <li><b>+ Cargar deuda:</b> una deuda que no viene de una venta (por ejemplo, un saldo anterior).</li>
   <li><b>+ Saldo a favor:</b> plata que el cliente tiene a favor (una devolución, una nota de crédito). Se descuenta en su próxima compra.</li>
 </ul>
-<p>Los anticipos de encargos y de service figuran aparte y se descuentan al entregar.</p>`,
+<p>Los anticipos de encargos y de service figuran aparte y se descuentan al entregar. Si el saldo a favor es de un anticipo, se aclara debajo del saldo. En un service, además, cuánto falta cobrar: eso se cobra desde la orden, con <b>Entregar y cobrar</b>.</p>
+<h3>Un pago a cuenta antes de cargar la venta o la orden</h3>
+<ul>
+  <li>Se registra con <b>Cobrar</b> en la cuenta del cliente: entra a la caja y, si no debe nada, queda como saldo a favor, sin vincular a nada.</li>
+  <li><b>Si es una venta:</b> en Vender, al elegir el cliente, aparece <b>Saldo a favor del cliente</b>. Se escribe cuánto usar, o <b>Todo</b>.</li>
+  <li><b>Si es una reparación o un equipo nuevo:</b> se aplica al final, en <b>Entregar y cobrar</b>, donde aparece lo mismo.</li>
+  <li>Arranca en 0: si no se completa, se cobra el total y el saldo a favor sigue en la cuenta.</li>
+  <li>No hay que cargarlo de nuevo como anticipo de la orden: entraría dos veces a la caja.</li>
+</ul>`,
   },
   {
     id: 'facturas', titulo: 'Facturas', grupo: 'Clientes y cuentas', pantalla: 'facturas',

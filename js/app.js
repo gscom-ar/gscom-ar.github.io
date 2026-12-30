@@ -3492,6 +3492,21 @@ async function cuentaCliente(clienteId) {
   const sinAplicar = movs.filter(m => m.tipo === 'ajuste' && m.manual && m.imputa_deuda === false).reduce((s, m) => s - m.monto, 0);
   // Anticipos de encargos/reservas sin entregar: son de ese encargo, no pagan otras compras (el saldo total sí los cuenta)
   const anticipos = grupos.filter(esAnticipoPendiente);
+  // Lo que falta cobrar de cada orden con anticipo (mismo criterio que el saldo que ve el cliente en el seguimiento); null = sin precio cargado o ya entregada
+  const faltaOrden = new Map(await Promise.all(anticipos.filter(g => g.orden_id).map(async g => {
+    const o = await store.orden(g.orden_id).catch(() => null);
+    if (!o) return [g.orden_id, { falta: null }];
+    const detalle = (o.items || []).reduce((s, i) => s + i.cantidad * i.precio_unitario, 0) || null;
+    const precio = o.estado === 'sin_reparacion' ? detalle : o.tipo === 'armado' || o.estado === 'listo' ? detalle ?? o.presupuesto : o.presupuesto ?? detalle;
+    return [g.orden_id, { numero: o.numero, entregada: o.estado === 'entregado', falta: o.estado === 'entregado' || precio == null ? null : Math.max(precio + g.pendiente, 0) }];
+  })));
+  const textoFalta = g => { const f = faltaOrden.get(g.orden_id)?.falta; return f == null ? '' : f > 0.009 ? ` Falta cobrar <b>${money(f)}</b>.` : ' Cubre todo el trabajo.'; };
+  // Debajo del saldo: de qué es la plata a favor, cuando es de un anticipo
+  const aclararAnticipo = g => {
+    const o = faltaOrden.get(g.orden_id);
+    if (!g.orden_id) return `${money(-g.pendiente)}: ${esc(g.concepto)}, sin entregar.`;
+    return `${money(-g.pendiente)}: ${o?.entregada ? 'sobró de' : 'anticipo de'} la <a href="#/service/${g.orden_id}">orden #${o?.numero ?? g.orden_id}</a>${o?.entregada ? '' : ', sin entregar'}.${textoFalta(g)}`;
+  };
   // Lo que se puede cobrar: con saldo a favor aparte, es la deuda de los conceptos (no el saldo neto)
   const cobrable = sinAplicar > 0.009 || anticipos.length ? pendientes.reduce((s, g) => s + g.pendiente, 0) : saldo;
   // Total compras: total neto por venta/orden/cargo (ya corregido si se editó), no la suma bruta de todos los "cargo" cargados alguna vez
@@ -3507,7 +3522,8 @@ async function cuentaCliente(clienteId) {
   <div class="grid grid-3" style="margin-bottom:1rem">
     <div class="card kpi"><div class="label">Total compras</div><div class="value">${money(totalCompras)}</div></div>
     <div class="card kpi"><div class="label">Total pagado</div><div class="value">${money(-movs.filter(m => m.tipo === 'pago' && !m.anulado).reduce((s, m) => s + +m.monto, 0))}</div></div>
-    <div class="card kpi"><div class="label">Saldo</div><div class="value" style="color:${saldo > 0 ? 'var(--bad)' : 'var(--ok)'}">${money(saldo)}</div><div class="sub">${saldo > 0 ? 'adeuda' : saldo < 0 ? 'a favor del cliente' : pendientes.length ? 'compensado con un anticipo o saldo aparte' : 'al día'}</div></div>
+    <div class="card kpi"><div class="label">Saldo</div><div class="value" style="color:${saldo > 0 ? 'var(--bad)' : 'var(--ok)'}">${money(saldo)}</div><div class="sub">${saldo > 0 ? 'adeuda' : saldo < 0 ? 'a favor del cliente' : pendientes.length ? 'compensado con un anticipo o saldo aparte' : 'al día'}</div>
+      ${pendientes.length ? '' : anticipos.map(g => `<div class="small muted" style="margin-top:.35rem">${aclararAnticipo(g)}</div>`).join('')}</div>
   </div>
   ${pendientes.length ? `<div class="card card-pad" style="margin-bottom:1rem"><h2>Qué debe</h2>
     ${subas.size ? `<p class="small" style="margin:-.2rem 0 .6rem"><span class="pill amber">Precios</span> Hay productos de lo que debe que hoy cuestan más que cuando se vendieron. Es solo una sugerencia: revisá cada venta y elegí si aplicás el precio actual o dejás lo acordado.</p>` : ''}
@@ -3519,7 +3535,7 @@ async function cuentaCliente(clienteId) {
       <td class="num"><b style="color:var(--bad)">${money(g.pendiente)}</b></td>
       <td class="right"><button class="btn sm ok" data-cobrar-uno="${g.clave}">Cobrar este</button></td></tr>`).join('')}
     </tbody></table></div>
-    ${anticipos.map(g => `<p class="small muted" style="margin-top:.6rem">Además tiene <b>${money(-g.pendiente)} de anticipo</b> (${esc(g.concepto)}${g.orden_id ? ` · <a href="#/service/${g.orden_id}">ver orden</a>` : ''}): se aplica cuando se entregue${g.orden_id ? ' el equipo' : ''}, y no baja lo que debe de otras compras. ${g.orden_id ? '' : 'Si se cae, cancelá el encargo y pasa a pagar lo que debe. '}El saldo de arriba ya lo descuenta.</p>`).join('')}
+    ${anticipos.map(g => `<p class="small muted" style="margin-top:.6rem">Además tiene <b>${money(-g.pendiente)} de anticipo</b> (${esc(g.concepto)}${g.orden_id ? ` · <a href="#/service/${g.orden_id}">ver orden</a>` : ''}): se aplica cuando se entregue${g.orden_id ? ' el equipo' : ''}, y no baja lo que debe de otras compras.${textoFalta(g)} ${g.orden_id ? '' : 'Si se cae, cancelá el encargo y pasa a pagar lo que debe. '}El saldo de arriba ya lo descuenta.</p>`).join('')}
     ${sinAplicar > 0.009 ? `<p class="small muted" style="margin-top:.6rem">Además tiene <b>${money(sinAplicar)} a favor sin aplicar a la deuda</b> (se ve en los movimientos; se puede aplicar cuando quieras). El saldo de arriba ya lo descuenta.</p>` : ''}</div>` : ''}
   <h2 style="font-size:1rem;font-weight:600;margin:0 0 .6rem">Movimientos</h2>
   <div class="card tbl-wrap"><table class="tbl"><thead><tr><th>Fecha</th><th>Tipo</th><th>Concepto</th><th>Observaciones</th><th class="num">Debe</th><th class="num">Haber</th><th class="num">Saldo</th><th></th></tr></thead><tbody>
